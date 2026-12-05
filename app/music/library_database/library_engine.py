@@ -7,7 +7,10 @@ sqlite 临时文件挪到大硬盘 (/tmp 是 64MB 内存盘, 大扫描的排序�
 文件一撑就 ENOSPC)、WAL (扫描线程写库时读请求不再被挡成 503)、
 锁等待 30 秒 (默认 5 秒, 扫描写事务一长读请求就炸)。
 """
-import fcntl
+try:                               # Windows 无 fcntl (双进程竞态是 NAS 双实例
+    import fcntl                   # 部署的事, Windows 单进程直过; CI 2026-12-05
+except ImportError:                # 实锤: 硬 import 让全 Windows 矩阵收集期炸)
+    fcntl = None                   # type: ignore[assignment]  # 模块名复用为旗
 import os
 from contextlib import contextmanager
 from pathlib import Path
@@ -149,5 +152,6 @@ def ddl_lock() -> Iterator[None]:
         yield
         return
     with open(f"{path}.init-lock", "w", encoding="utf-8") as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        if fcntl is not None:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
         yield
