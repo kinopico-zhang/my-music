@@ -21,6 +21,7 @@ from .search_schemas import (AudioQuality, LyricHit, LyricsApplyRequest,
                              SearchResult, TopPlaysResponse, TrackCredits)
 from .settings_schemas import MusicSettingsState, MusicSettingsUpdate
 from .share_schemas import ShareCreated, ShareCreateRequest, SharePageData
+from .playback_schemas import PlaybackEvent, PlaybackLogReport
 from .viewport_schemas import ViewportEvent, ViewportLogReport
 
 __all__ = [
@@ -39,5 +40,6 @@ __all__ = [
     "ScannedTrack", "SearchResult", "ShareCreated", "ShareCreateRequest",
     "SharePageData", "TagFields", "TopPlaysResponse", "TrackBrief",
     "TrackCredits", "TrackPageList",
+    "PlaybackEvent", "PlaybackLogReport",
     "ViewportEvent", "ViewportLogReport",
 ]

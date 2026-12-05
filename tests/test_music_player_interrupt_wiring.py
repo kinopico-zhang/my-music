@@ -50,7 +50,8 @@ def test_music_rejected_play_retry_wiring():
     assert 'if (error && error.name === "AbortError") throw error;' in audio_js
     assert audio_js.count("return unlockPlay();") == 2
     # 认出打断即重申锁屏键位/元数据
-    assert "playInterrupted = true;\n  // 打断一落地就重申锁屏键位" in audio_js
+    assert "playInterrupted = true;\n  lastInterruptAt = Date.now();" in audio_js
+    assert 'logPlayback("interrupt"' in audio_js
     assert "updateMediaSession();" in audio_js
 
 
@@ -94,3 +95,52 @@ def test_music_ghost_probe_at_start_and_thaw_wiring():
     assert 'document.addEventListener("visibilitychange"' in audio_js
     assert 'document.visibilityState === "visible"' in audio_js
     assert "Date.now() - lastTimeupdateAt > 30000) pauseAudio();" in audio_js
+
+
+def test_music_ghost_heal_during_playback_wiring():
+    """1.8.145 修「后台听歌开导航, 播着播着断了接不上」(用户实报 2026-12-05,
+    服务端日志实锤两起: 打断后断播 12.6/31.2 分钟, 期间 timeupdate 每分钟
+    还零星醒一拍 —— 唤醒通道活着, 老探针埋的入口 (起播/回前台) 后台导航
+    场景都到不了, 白醒)。对策: 幽灵判定挪进出声路本体 —— timeupdate 每拍
+    过 createGhostHealDetector (music-player-ghost-heal.js, 纯逻辑带 node
+    直测), 冻结超 10 秒且元素自称在播 = 会话被夺没发 pause, 同源重挂续播
+    (unlockPlay 保进度); 起步先冻 10 秒 + 连挂指数退避 + 封顶 5 次 =
+    导航播报间空档当场医好, 长视频/电话场景最多探几下就闭嘴 (1.8.83 撤
+    自动续播「抢别的 app 声音」的教训不破), 进度一走计数清零; scrubbing
+    (拖进度条时进度本来不走) 别误医; 换源归零。"""
+    audio_js = (MUSIC_STATIC / "js" / "music-player-audio-events.js"
+                ).read_text(encoding="utf-8")
+    heal_js = (MUSIC_STATIC / "js" / "music-player-ghost-heal.js"
+               ).read_text(encoding="utf-8")
+    html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
+    # 判定器进 audio-events (定义先于使用 — 加载序), timeupdate 里就地判
+    assert "const ghostHeal = createGhostHealDetector();" in audio_js
+    assert audio_js.index("const ghostHeal = createGhostHealDetector();") \
+        < audio_js.index("function maybeHealGhostPlayback()")
+    assert "maybeHealGhostPlayback();" in audio_js   # timeupdate 每拍过判定
+    assert audio_js.index("lastTimeupdateAt = Date.now();") \
+        < audio_js.index("maybeHealGhostPlayback();")
+    # 医法 = 打断解锁路 (load 重挂 + 进度放回), 医果打点 (成功/被拒不硬抢)
+    assert "playInterrupted = true;         // 医的也是打断解锁路" in audio_js
+    assert 'unlockPlay().then(() => logPlayback("heal-ok"' in audio_js
+    assert '.catch((error) => logPlayback("heal-rejected"' in audio_js
+    # 拖进度条不误医 / 换源归零
+    assert "if (!currentTrack || scrubbing) return;" in audio_js
+    assert "ghostHeal.reset();   // 1.8.145 幽灵判定随换源归零" in audio_js
+    # 纯逻辑本体: 冻结门槛 / 退避 / 封顶 (数值与 node 决策表同源)
+    assert "const FREEZE_MS = 10000;" in heal_js
+    assert "const BACKOFF_MS = [20000, 40000, 80000, 160000];" in heal_js
+    assert "MAX_HEALS" in heal_js
+    # 遥测打点 (1.8.145): 打断认出/自愈出手/医果/复活 (带死时长) 全打
+    assert 'logPlayback("interrupt"' in audio_js
+    assert 'logPlayback("ghost-heal"' in audio_js
+    assert 'logPlayback("heal-ok"' in audio_js and 'logPlayback("heal-rejected"' in audio_js
+    assert 'logPlayback("resume"' in audio_js
+    assert "let lastInterruptAt = 0;" in audio_js
+    # 加载序: 判定器 + 遥测发送器都先于 audio-events (定义先于调用)
+    assert html.index("js/music-player-ghost-heal.js") \
+        < html.index("js/music-player-audio-events.js")
+    assert html.index("js/music-playback-log.js") \
+        < html.index("js/music-player-audio-events.js")
+    assert 'js/music-player-ghost-heal.js?v=1"' in html
+    assert 'js/music-player-audio-events.js?v=20"' in html

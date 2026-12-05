@@ -151,7 +151,8 @@ def test_player_state_client_wiring():
     sw = (MUSIC_STATIC / "sw.js").read_text(encoding="utf-8")
     # ?v= 换内容必换址 (1.8.125 中间态缓存事故的教训)
     assert 'js/music-player-persistence.js?v=7"' in html
-    assert 'js/music-player-audio-events.js?v=19"' in html
+    assert 'js/music-player-ghost-heal.js?v=1"' in html
+    assert 'js/music-player-audio-events.js?v=20"' in html
     assert 'js/music-player-boot.js?v=3"' in html
     assert 'js/music-player-state.js?v=5"' in html
     assert "music-shell-v127" in sw

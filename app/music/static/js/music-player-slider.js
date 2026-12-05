@@ -3,7 +3,8 @@
 // 拆自 music-player-audio-events (1.8.76: audio 元素事件与滑杆 DOM 增强
 // 分家 —— 两边都顶着 200 行帽, 按逻辑再切一刀, 代码逐字节未动)。
 "use strict";
-/* exported enhanceSliderTouch */
+/* exported enhanceSliderTouch, bindScrubber, renderTimes */
+/* global $, playbackDuration, formatPlaybackTime, scrubbing: writable */
 
 function enhanceSliderTouch(input) {
   const wrap = document.createElement("div");
@@ -41,4 +42,34 @@ function enhanceSliderTouch(input) {
   // 进度显示冻在拖动那格。窗口级再接一次 (垫子上已释放过就空跑)。
   window.addEventListener("pointerup", release);
   window.addEventListener("pointercancel", release);
+}
+
+// 1.8.145 从 audio-events 搬来 (本模块 1.8.76 拆分时漏迁的尾巴; 代码逐字
+// 节未动): 进度滑杆的渲染与拖动落点。渲染基准走 playbackDuration (库里
+// 时长): 元素时长在 iOS 流上 seek 后会翻脸 (NaN / 偏短), 信它就是
+// 「剩余 -0:00 歌照播」; 进度钳在 [0,1], 库里时长万一比实际音频长也不
+// 撑破进度条。
+function renderTimes(current, total) {
+  $("#fp-time-cur").textContent = `-${formatPlaybackTime(current)}`;
+  $("#fp-time-total").textContent =
+    `-${formatPlaybackTime(Math.max(0, (total || 0) - current))}`;
+}
+
+function bindScrubber(audio) {
+  const scrubber = $("#fp-scrub");
+  scrubber.addEventListener("input", () => {
+    scrubbing = true;
+    const total = playbackDuration();
+    const time = total * Number(scrubber.value) / 1000;
+    renderTimes(time, total);
+    scrubber.style.setProperty("--fill", `${scrubber.value / 10}%`);
+  });
+  const applyScrub = () => {
+    if (!scrubbing) return;
+    scrubbing = false;
+    const total = playbackDuration();
+    audio.currentTime = total * Number(scrubber.value) / 1000;
+  };
+  scrubber.addEventListener("change", applyScrub);
+  scrubber.addEventListener("touchend", applyScrub);
 }

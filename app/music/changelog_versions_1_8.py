@@ -8,6 +8,19 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.145", date="2026-12-05", items=[
+    ChangelogItem(kind="修复", text="修了后台听歌时开着导航, 播着播着"
+                                   "自己就断了再也接不上 —— 导航播报会把"
+                                   "声音通道抢过去, 抢完 iOS 不替网页把歌"
+                                   "续上; 现在页面会自己发现声音没了并接"
+                                   "着原来的位置续播 (会话真被占着时不硬"
+                                   "抢, 也不碰你手动暂停的)。"),
+    ChangelogItem(kind="新增", text="播放打断的全过程在服务器上留了流水"
+                                   "(打断认出/自愈出手/医好/复活各记一"
+                                   "笔, 复活带死了多久) —— 再出「播着播"
+                                   "着断了」这类问题, 读一眼日志就是完整"
+                                   "因果, 不用再猜。"),
+]),
     ChangelogVersion(version="1.8.144", date="2026-11-02", items=[
     ChangelogItem(kind="修复", text="修了锁屏或切去别的应用听歌时进度"
                                    "不跟着走 —— 一杀掉应用重开就回到刚"

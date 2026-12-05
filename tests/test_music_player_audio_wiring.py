@@ -50,7 +50,6 @@ def test_music_switch_keeps_playback_state():
     assert "audioElement().readyState < 2) return;" in audio_js
     assert "isFinite(audio.duration)" in audio_js
 
-
 def test_music_scrub_display_uses_library_duration():
     """1.8.74 修「拖完进度条剩余时间是 0, 还在继续播放」(用户实报): iOS 在
     流媒体上 seek 后 audio.duration 会翻脸 —— NaN 一阵, 或按 seek 那段
@@ -66,10 +65,13 @@ def test_music_scrub_display_uses_library_duration():
     # 基准本体: 库时长优先, 元素时长兜底 (NaN/非正数不算数)
     assert "function playbackDuration" in state_js
     assert "currentTrack.duration_seconds" in state_js
-    # 拖动预览/落定 seek/timeupdate 三处 + loadedmetadata 一处, 全走基准
-    assert audio_js.count("const total = playbackDuration();") == 3
+    slider_js = (MUSIC_STATIC / "js" / "music-player-slider.js"
+                 ).read_text(encoding="utf-8")
+    assert (audio_js.count("const total = playbackDuration();") == 1
+            and slider_js.count("const total = playbackDuration();") == 2)
+    assert "function renderTimes(" in slider_js   # 单一来源, slider 导出
     assert "renderTimes(audio.currentTime, playbackDuration());" in audio_js
-    assert "audio.duration || 0" not in audio_js   # 旧的直接信元素时长, 不许回来
+    assert "audio.duration || 0" not in audio_js + slider_js   # 旧口径不许回来
     # 进度钳在 [0,1]: 库时长万一比实际音频长也不撑破进度条
     assert "Math.min(1, Math.max(0, audio.currentTime / total))" in audio_js
     # 锁屏进度同基准 (元素时长翻脸别把锁屏也带偏)
@@ -81,7 +83,7 @@ def test_music_scrub_display_uses_library_duration():
         encoding="utf-8")
     assert 'window.addEventListener("pointerup", release);' in slider_js
     assert 'window.addEventListener("pointercancel", release);' in slider_js
-    assert 'enhanceSliderTouch($("#fp-scrub"));' in audio_js   # 拆了还接着调
+    assert 'bindScrubber(audio);' in audio_js   # 1.8.145 滑杆整块住 slider, 这边接着调
 
 
 def test_music_autoplay_recovery_wiring():

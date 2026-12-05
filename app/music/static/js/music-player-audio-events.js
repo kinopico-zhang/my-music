@@ -1,28 +1,28 @@
 // music-player-audio-events — My Music 播放器 audio 元素事件 (出声计数/进度/播完切歌/兜底存档)。
 // 拆自 music-player.js (结构化重构: 按逻辑再切一刀, 前半按钮事件留在 music-player-events)。
-// 1.8.70 起播即重挂锁屏键位: iOS 只认「出声那一刻」挂的键位 (见
-// music-player-media-session 的 1.8.70 注释), play/playing 各挂一遍。
-// 1.8.71 起播/暂停统一入口搬来本模块: iOS 被别的 App 打断 (来电/微信语音)
-// 会把 audio 掐进「拒播」态, 直接 play() 不走 —— 非自发的 pause 记成打断,
-// 下次起播先同源 load() 重挂解锁, 进度放回原位。
-// 1.8.73 解锁补两道闸: 换源补刀的 pause 不算打断; 解锁 seek 只在位置对得上
-// 当前源时长时放行 (陈值 seek 卡死流媒体)。
-// 1.8.74 进度显示不再信 audio.duration (流上 seek 后会翻脸): 换 playbackDuration() 库时长。
-// 1.8.76 播放挂了不再只弹一句就停: error 兜底交给 notePlaybackFailed
-// (缓存救回/跳下一首/连挂 3 首封顶); 滑杆命中区增强拆去 music-player-slider。
+// 1.8.70 起播即重挂锁屏键位 (iOS 只认出声那刻的键位), play/playing 各挂一遍。
+// 1.8.71 起播/暂停统一入口: iOS 被别的 App 打断会把 audio 掐进「拒播」态,
+// 直接 play() 不走 —— 非自发 pause 记成打断, 下次起播先同源 load() 重挂
+// 解锁, 进度放回原位 (1.8.73 两道闸: 换源补刀不算; seek 位置对时长才放行)。
+// 1.8.74 进度显示不信 audio.duration (流上 seek 后翻脸), 换库时长。
+// 1.8.76 播放挂了交给 notePlaybackFailed (缓存救回/连挂封顶), 不只弹一句。
 // 1.8.78 加过「打断后自动续播」, 1.8.83 撤了 (自动恢复抢别的 app 声音)。
-// 1.8.84/85/86 会话被别的 app 夺走后的三副面孔, 都修: ① 裸 play() 被拒
-// (AbortError 除外) 就当被打断重挂再试; ② 元素没收 pause —— paused 一直
-// false、声音没了、timeupdate 停更: 停更超 5 秒即判幽灵记打断; ③ 幽灵
-// 不止暂停键一条路 — 起播入口直接探, 解冻回前台也自愈 (1.8.86)。
-// 1.8.124 出声计数改走补报队列 (play-outbox.js): 报不上 (断网/5xx/401)
-// 先暂存本机, 开局/回网/回前台按真实播放时刻补报 —— 排行离线也不缺账。
+// 1.8.84-86 会话被夺的三副面孔都修: 裸 play() 被拒当打断重挂; 没收
+// pause 的幽灵 (paused false + timeupdate 停更超 5 秒) 记打断; 起播入口
+// 直接探, 解冻回前台自愈。
+// 1.8.124 出声计数走补报队列 (play-outbox.js), 排行离线不缺账。
+// 1.8.145 幽灵自愈挪进出声路本体 (ghost-heal 判定): 后台被导航播报夺走
+// 会话后进度冻结, 老探针的入口后台到不了 —— timeupdate 每拍过判定, 冻
+// 结超 10 秒同源重挂续播 (退避+封顶, 见 ghost-heal 头注); 后台每分钟还
+// 醒一拍 (tick 唤醒源) 正好搭车。滑杆渲染/拖动同批搬 slider; 打断全生命
+// 周期打点走 music-playback-log (interrupt/ghost-heal/heal-ok/resume)。
 "use strict";
-/* global $, audioElement, currentTrack,
-          enhanceSliderTouch, formatPlaybackTime, highlightActiveLyric,
+/* global $, audioElement, bindScrubber, currentTrack,
+          createGhostHealDetector, renderTimes, logPlayback,
+          highlightActiveLyric,
           maybeHandoffEarly, notePlaybackFailed, notePlaybackSucceeded,
           playbackDuration,
-          playQueue, playRecorded: writable, playerIsPlaying, playerNext,
+          playQueue, playRecorded: writable, playerNext,
           rearmMediaSession, reportPlay, savePlayerState, savePlayerStateThrottled, updateMediaSession,
           scrubbing: writable, syncPositionState, updatePlayButtons */
 /* exported bindPlayerAudioEvents, noteAudioSourceChanged, pauseAudio,
@@ -33,6 +33,23 @@
 let pauseByApp = false;       // 我们自己掐的 pause (按钮/锁屏/换源) —— pause 事件好认出系统打断
 let playInterrupted = false;  // 系统掐的暂停 (别的 App 抢声音): 下次起播先同源重挂解锁
 let lastTimeupdateAt = 0;     // 元素最近一次报 timeupdate 的时刻 (幽灵播放探针, 会话被夺/页面冻结后停更)
+let lastInterruptAt = 0;      // 打断认出的时刻 (1.8.145 遥测: 复活时带上死了多久)
+
+const ghostHeal = createGhostHealDetector();   // 1.8.145 出声路上的幽灵自愈判定
+
+/** 幽灵自愈 (1.8.145): 判定器说该医了 —— 同源重挂续播 (unlockPlay 保进度,
+    拒了=对方还占着会话, 下次醒再试, 判定器管退避和封顶)。拖进度条时
+    (scrubbing) 进度本来就不走, 别误医。 */
+function maybeHealGhostPlayback() {
+  const audio = audioElement();
+  if (!currentTrack || scrubbing) return;
+  if (!ghostHeal.sample(Date.now(), audio.currentTime, audio.paused)) return;
+  playInterrupted = true;         // 医的也是打断解锁路: load() 重挂 + 进度放回
+  lastInterruptAt = lastInterruptAt || Date.now();
+  logPlayback("ghost-heal", `第 ${ghostHeal.healCount()} 刀`);
+  unlockPlay().then(() => logPlayback("heal-ok", "重挂续播成功"))
+    .catch((error) => logPlayback("heal-rejected", String(error && error.name || error)));
+}
 
 function startAudio() {
   // 1.8.86 幽灵探针在起播入口本体: 自称在播但 timeupdate 停更超 5 秒 =
@@ -66,10 +83,9 @@ function unlockPlay() {
   });
 }
 
-/** 自己发起的暂停 (按钮/锁屏暂停键): 记一笔, pause 事件来时才能认出
-    「不是我们掐的 = 系统打断」。已在暂停态就不动。幽灵播放例外 (1.8.85):
-    会话被夺时元素可能没收 pause —— paused 一直 false、timeupdate 停更,
-    这时来的暂停键是用户在纠正幽灵态, 记成打断 (下次点播放走重挂)。 */
+/** 自己发起的暂停: 记一笔, pause 事件来时才认得出「不是我们掐的 = 系统
+    打断」。幽灵例外 (1.8.85): 会话被夺时元素没收 pause, 暂停键是用户在
+    纠正幽灵态 —— 记成打断 (下次点播放走重挂)。 */
 function pauseAudio() {
   const audio = audioElement();
   if (audio.paused) return;
@@ -78,16 +94,18 @@ function pauseAudio() {
   audio.pause();
 }
 
-/** pause 事件到了: 自发的销旗; 系统掐的 (来电/别的 App) 记成打断, 下次起
-    播走同源重挂解锁 (1.8.71)。只立旗不自动恢复 (1.8.83 撤)。播着切歌时
-    Safari 给旧源补发的 pause 不算 —— 新源未装载 (readyState 没到元数据)。 */
+/** pause 事件到了: 自发的销旗; 系统掐的记成打断 (1.8.71 解锁路), 只立旗
+    不自动恢复 (1.8.83 撤)。换源的补刀 pause 不算 (readyState 没到元数据)。 */
 function noteAudioPaused() {
   if (pauseByApp) {
     pauseByApp = false;
     return;
   }
   if (audioElement().readyState < 2) return;   // 新源未装载的 pause = 换源补刀
+  if (audioElement().ended) return;   // 自然播完的 pause = 切歌接力, 不是打断
   playInterrupted = true;
+  lastInterruptAt = Date.now();
+  logPlayback("interrupt", "pause-unowned");
   // 打断一落地就重申锁屏键位/元数据: iOS 交出会话后可能丢 action handlers
   updateMediaSession();
 }
@@ -96,35 +114,14 @@ function noteAudioPaused() {
     startAudio 会把刚挂好的源再白重挂一次。 */
 function noteAudioSourceChanged() {
   playInterrupted = false;
+  ghostHeal.reset();   // 1.8.145 幽灵判定随换源归零 (不跨曲携带)
 }
 
 function bindPlayerAudioEvents(audio) {
   // 滑杆命中区增强 (进度条轨道 7px 手指按不准, 外面垫 28px 拖拽面):
   // 1.8.76 拆去 music-player-slider, 代码逐字节未动
-  enhanceSliderTouch($("#fp-scrub"));
-
-  const scrubber = $("#fp-scrub");
-  // 时间文案照参考图: 左 = −已播, 右 = −剩余 (倒数式, 两边都带负号)
-  const renderTimes = (current, total) => {
-    $("#fp-time-cur").textContent = `-${formatPlaybackTime(current)}`;
-    $("#fp-time-total").textContent =
-      `-${formatPlaybackTime(Math.max(0, (total || 0) - current))}`;
-  };
-  scrubber.addEventListener("input", () => {
-    scrubbing = true;
-    const total = playbackDuration();
-    const time = total * Number(scrubber.value) / 1000;
-    renderTimes(time, total);
-    scrubber.style.setProperty("--fill", `${scrubber.value / 10}%`);
-  });
-  const applyScrub = () => {
-    if (!scrubbing) return;
-    scrubbing = false;
-    const total = playbackDuration();
-    audio.currentTime = total * Number(scrubber.value) / 1000;
-  };
-  scrubber.addEventListener("change", applyScrub);
-  scrubber.addEventListener("touchend", applyScrub);
+  // 1.8.145 滑杆渲染/拖动整块搬去 music-player-slider (本模块顶到 200 行帽)
+  bindScrubber(audio);
 
   // 解冻自愈 (1.8.86, 实报第三轮): 看长视频期间 iOS 冻结整个页面, 控制中
   // 心按键没人接 (viewport 医生事件迟到 8 分钟为证) —— 冻结的页面救不了,
@@ -136,6 +133,10 @@ function bindPlayerAudioEvents(audio) {
 
   audio.addEventListener("playing", () => {
     rearmMediaSession();   // 1.8.70 iOS 认出声那刻的键位, 重挂 (幂等)
+    if (lastInterruptAt) {   // 1.8.145 打断复活: 带上死了多久 (遥测闭环)
+      logPlayback("resume", `死 ${Math.round((Date.now() - lastInterruptAt) / 60000)} 分钟`);
+      lastInterruptAt = 0;
+    }
     notePlaybackSucceeded();   // 1.8.76 出声了: 连挂计数清零
     // 真正出声了才算"听过" (恢复现场直接暂停的不算); 暂停续播不重复报。
     // 1.8.124 发后不管退役: 走补报队列 (integration 的 reportPlay) —— 报不上暂存本机等回网补, 排行离线也不缺账
@@ -156,18 +157,17 @@ function bindPlayerAudioEvents(audio) {
     renderTimes(audio.currentTime, playbackDuration());
     syncPositionState();
   });
-  // 锁屏/控制中心的进度是浏览器拿「位置 + 流逝时间 × 速率」估的: 暂停、
-  // 跳句、拖动、变速后不重报, iPhone 锁屏进度条就会自顾自走。有动静都重报。
+  // 锁屏进度是浏览器外推估的: 暂停/跳句/拖动/变速后不重报就自顾自走。
   for (const eventName of ["play", "pause", "seeked", "ratechange"]) {
     audio.addEventListener(eventName, syncPositionState);
   }
   audio.addEventListener("timeupdate", () => {
     lastTimeupdateAt = Date.now();   // 幽灵播放探针 (1.8.85): 还在出声推进
+    maybeHealGhostPlayback();        // 1.8.145 幽灵自愈: 后台导航打断的断播就地医
     savePlayerStateThrottled();      // 1.8.144 出声就存档 (后台定时器冻结也丢不了)
     maybeHandoffEarly();             // 后台连播提前接力 (1.8.100): 趁还响着切
-    // 显示基准走 playbackDuration (库时长): 元素时长在 iOS 流上 seek 后
-    // 会翻脸 (NaN / 偏短), 信它就是「剩余 -0:00 歌照播」; 进度钳在 [0,1],
-    // 库里时长万一比实际音频长也不撑破进度条
+    // 显示基准走 playbackDuration (库时长): 元素时长在 iOS 流上 seek 后会
+    // 翻脸 (NaN / 偏短); 进度钳在 [0,1] (见 slider 头注)
     const total = playbackDuration();
     const progress = total > 0
       ? Math.min(1, Math.max(0, audio.currentTime / total)) : 0;
