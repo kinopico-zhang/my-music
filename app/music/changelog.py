@@ -17,6 +17,7 @@ from .changelog_versions_1_0_to_1_3 import VERSIONS_1_0_TO_1_3
 from .changelog_versions_1_4_to_1_6 import VERSIONS_1_4_TO_1_6
 from .changelog_versions_1_7 import VERSIONS_1_7
 from .changelog_versions_1_8 import VERSIONS_1_8
+from .changelog_versions_1_8_116_to_126 import VERSIONS_1_8_116_TO_126
 from .changelog_versions_1_8_106_to_1_8_115 import \
     VERSIONS_1_8_106_TO_1_8_115
 from .changelog_versions_1_8_96_to_1_8_105 import VERSIONS_1_8_96_TO_1_8_105
@@ -35,6 +36,7 @@ from .changelog_versions_1_8_25_to_1_8_32 import VERSIONS_1_8_25_TO_1_8_32
 from .changelog_versions_1_8_5_to_1_8_9 import VERSIONS_1_8_5_TO_1_8_9
 
 VERSIONS: Final[list[ChangelogVersion]] = (VERSIONS_1_8
+                                           + VERSIONS_1_8_116_TO_126
                                            + VERSIONS_1_8_106_TO_1_8_115
                                            + VERSIONS_1_8_96_TO_1_8_105
                                            + VERSIONS_1_8_86_TO_1_8_95

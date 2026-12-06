@@ -101,14 +101,6 @@ function noteAudioSourceChanged() {
 }
 
 function bindPlayerAudioEvents(audio) {
-  // 滑杆命中区增强 (进度条轨道 7px 手指按不准, 外面垫 28px 拖拽面):
-  // 1.8.76 拆去 music-player-slider, 代码逐字节未动
-  // 滑杆三件套 (1.8.145 渲染/拖动块搬 slider 时误删了 enhanceSliderTouch
-  // —— 外观层跟着丢 (appearance:none 挂在 .slider-hit input 选择器上),
-  // 进度条退回 iOS 原生 range「左粗右细」, 2026-12-06 用户实报, 补回)
-  enhanceSliderTouch($("#fp-scrub"));
-  bindScrubber(audio);
-
   // 解冻自愈 (1.8.86, 实报第三轮): 看长视频期间 iOS 冻结整个页面, 控制中
   // 心按键没人接 (viewport 医生事件迟到 8 分钟为证) —— 冻结的页面救不了,
   // 回前台这刻把幽灵播放归位成诚实暂停, 点播放即真声。30 秒门槛防误伤。
@@ -191,4 +183,18 @@ function bindPlayerAudioEvents(audio) {
   });
 
   window.addEventListener("pagehide", savePlayerState);
+
+  // 滑杆命中区增强 (进度条轨道 7px 手指按不准, 外面垫 28px 拖拽面):
+  // 1.8.76 拆去 music-player-slider; 1.8.145 渲染/拖动块搬 slider 时误删
+  // enhanceSliderTouch (外观层跟着丢, 进度条退 iOS 原生 range), 补回。
+  // 1.8.148 垫底 + 包起来记档: 这两行依赖 slider.js 的全局, 手机缓存咬
+  // 住一份坏档 (生产实锤 2026-12-06: bindScrubber undefined → 断链炸在
+  // 事件绑定前头, 播放键不刷 + 连播死 + 开局存档恢复全没跑) —— 单点炸
+  // 不许断整条事件层, 进度条退原生拖不动, 播停/切歌/进度显示全活着。
+  try {
+    enhanceSliderTouch($("#fp-scrub"));
+    bindScrubber(audio);
+  } catch (error) {
+    logPlayback("slider-bind-failed", String(error && error.message || error));
+  }
 }

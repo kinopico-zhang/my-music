@@ -36,7 +36,7 @@ def test_music_share_player_wiring():
                  'css/share-viewer-player.css?v=11',
                  "js/music-player-art-stage.js?v=9", "js/player-queue.js?v=4",
                  "js/music-common.js?v=23", "js/music-player-quality.js?v=2",
-                 "js/music-player-slider.js?v=1",
+                 "js/music-player-slider.js?v=2",
                  "js/share/share-viewer-stage.js?v=2",
                  "js/share/share-viewer-queue.js?v=1"]:
         assert frag in share, f"share.html 缺引用 {frag}"
