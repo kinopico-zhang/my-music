@@ -8,7 +8,7 @@
 /* global audioElement, createPlayQueue,
           currentTrack: writable, directStreamURL, discardNetworkRetry,
           discardPrefetch, heroSnapHold, loadLyrics, lyricsActiveIndex: writable,
-          lyricsCache, lyricsViewOpen, noteAudioSourceChanged, pauseAudio,
+          lyricsCache, lyricsViewOpen, logPlayback, noteAudioSourceChanged, pauseAudio,
           playQueue: writable, playbackDuration, playRecorded: writable,
           playerUpgradeDownloadedSource, playingObjectURL: writable,
           prefetchLyrics, prefetchNextTrack, prefetched: writable,
@@ -43,6 +43,9 @@ function playerStart(tracks, startIndex, shuffleOn) {
 function playerToggle() {
   const audio = audioElement();
   if (!currentTrack) return;
+  // 1.8.147 点按打点: 锁屏/气泡/全屏页所有播停键都走这里 —— 打断排查
+  // 要看得见「用户按了, 元素当时什么态」(按钮无反应的那次点击也留痕)
+  logPlayback("tap", `paused=${audio.paused} ready=${audio.readyState}`);
   if (!audio.paused) {
     if (audio.readyState < 3) return;   // 起播还在缓冲: 别掐 (掐了 = AbortError 误报拦截)
     pauseAudio();

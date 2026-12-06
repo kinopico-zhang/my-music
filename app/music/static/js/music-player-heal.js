@@ -1,0 +1,39 @@
+// music-player-heal — 幽灵播放自愈的判定驱动 (1.8.145 出声路本体, 1.8.147
+// 补第二驱动)。后台被导航播报夺走会话后进度冻结: timeupdate 每拍过判定,
+// 冻结超 10 秒同源重挂续播 (退避+封顶见 music-player-ghost-heal 头注);
+// 后台每分钟还醒一拍正好搭车。1.8.147 慢轮询补位: timeupdate 只有出声
+// 才发 —— 元素哑死 (play() 挂起/会话被夺后彻底静默) 后判定器采不到样,
+// 医不了哑死态; 挂个慢轮询, 前台照跑, 后台冻结期间不跑, 但 iOS 后台每
+// 分钟的唤醒拍会补触发 overdue 的 interval —— 哑死态下每醒一拍就有一拍
+// 采样 (用户暂停/拖进度条的误医闸都在判定器本体里)。
+// 从 music-player-audio-events 拆出 (JS 200 行帽按域分家)。
+"use strict";
+/* global audioElement, createGhostHealDetector, currentTrack,
+          lastInterruptAt: writable, logPlayback, scrubbing: writable,
+          unlockPlay, updatePlayButtons */
+/* exported maybeHealGhostPlayback */
+
+const ghostHeal = createGhostHealDetector();   // 1.8.145 出声路上的幽灵自愈判定
+
+/** 幽灵自愈 (1.8.145): 判定器说该医了 —— 同源重挂续播 (unlockPlay 保进度,
+    拒了=对方还占着会话, 下次醒再试, 判定器管退避和封顶)。拖进度条时
+    (scrubbing) 进度本来就不走, 别误医。 */
+function maybeHealGhostPlayback() {
+  const audio = audioElement();
+  if (!currentTrack || scrubbing) return;
+  if (!ghostHeal.sample(Date.now(), audio.currentTime, audio.paused)) return;
+  lastInterruptAt = lastInterruptAt || Date.now();
+  logPlayback("ghost-heal", `第 ${ghostHeal.healCount()} 刀`);
+  unlockPlay().then(() => logPlayback("heal-ok", "重挂续播成功"))
+    .catch((error) => {
+      // 医失败 (对方占着会话/play 被拒): load 已把元素掐停 —— 界面同步成
+      // 诚实暂停, 别留「按钮显示在播、实际没声」的僵尸 (2026-12-06 实报)
+      logPlayback("heal-rejected", String(error && error.name || error));
+      updatePlayButtons();
+    });
+}
+
+// 第二驱动 (1.8.147): 30 秒一拍 (E2E 可用 __GHOST_POLL_MS 调快)。挂顶层
+// 不进 bind —— 判定自带闸 (无曲/拖条/用户暂停都不动手), 谁先醒谁采样。
+const healPollMs = Number(window.__GHOST_POLL_MS) || 30000;
+setInterval(maybeHealGhostPlayback, healPollMs);

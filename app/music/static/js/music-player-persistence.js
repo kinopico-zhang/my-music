@@ -4,7 +4,7 @@
 // 全量 PUT, 进度 5 秒一拍 tick PUT; 开局本地档没了, 从服务端回填。
 "use strict";
 /* global PLAYER_STATE_KEY, audioElement, createPlayQueue, currentTrack,
-          fetchJSON, loadTrack, playQueue: writable, queueCurrent */
+          fetchJSON, loadTrack, logPlayback, playQueue: writable, queueCurrent */
 /* exported playerRestore, playerStateServerBackfill, savePlayerState,
             savePlayerStateThrottled */
 
@@ -82,7 +82,7 @@ function syncPlayerState() {
 
 /** 把一份现场档 (localStorage 或服务端) 落回播放器: 恢复到暂停态,
  * iOS 不许自动播。档的 shape 两处同源, 这里是唯一消费口。 */
-function applySavedState(saved) {
+function applySavedState(saved, source) {
   if (!saved || !Array.isArray(saved.tracks) || !saved.tracks.length) {
     return false;
   }
@@ -108,6 +108,7 @@ function applySavedState(saved) {
   // 存档进度由 startTime 带上 (换源之后才写 —— 待生效进度只落在新源上,
   // 不会像旧版那样漏到之后点开的歌上)
   loadTrack(track, false, saved.time || 0);
+  logPlayback("restore", `${source}恢复 ${saved.tracks.length} 首 @${Math.round(saved.time || 0)}s`);
   return true;
 }
 
@@ -117,7 +118,7 @@ function playerRestore() {
   try {
     saved = JSON.parse(localStorage.getItem(PLAYER_STATE_KEY) || "null");
   } catch (_error) { saved = null; }
-  applySavedState(saved);
+  applySavedState(saved, "本地档");
 }
 
 /** 开局服务端回填 (1.8.142): 本地档被 Safari 清了, 从服务端把现场捞回来
@@ -138,7 +139,7 @@ async function playerStateServerBackfill() {
     time: position.time || 0,
     shuffle: queue.shuffle, repeat: queue.repeat,
   };
-  if (!applySavedState(saved)) return;
+  if (!applySavedState(saved, "服务端回填")) return;
   lastSyncedQueue = JSON.stringify([saved.tracks, saved.order,
                                     saved.shuffle, saved.repeat]);
   try { localStorage.setItem(PLAYER_STATE_KEY, JSON.stringify(saved)); }

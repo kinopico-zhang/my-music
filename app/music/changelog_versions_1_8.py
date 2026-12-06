@@ -8,6 +8,25 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.147", date="2026-12-06", items=[
+    ChangelogItem(kind="修复", text="修了开着导航时点播放没反应、按钮"
+                                   "也不换图标 —— 导航占着声音通道时, 系"
+                                   "统对播放请求既不应答也不拒绝, 界面就"
+                                   "卡住没了下文; 现在这类僵局会被查出来"
+                                   "并自己重试, 声音通道一空出来就接着"
+                                   "放, 不用一直等着再点。"),
+    ChangelogItem(kind="修复", text="修了后台听歌被导航打断后自愈不出"
+                                   "手 —— 判断「声音没了」的依据只有播"
+                                   "放进度事件, 而声音被夺后这个事件就"
+                                   "再也不来了, 判断自然落空; 现在补了"
+                                   "一条独立的巡视路径, 哑掉的状态也能"
+                                   "被查出来并接着原位置续播。"),
+    ChangelogItem(kind="新增", text="播放问题的日志加厚了一层: 每次打"
+                                   "开应用、点了播放键、切歌、播完、页"
+                                   "面报错, 服务器上都各留一笔 —— 下回"
+                                   "再出怪问题, 日志里直接就是完整故"
+                                   "事, 不用来回猜。"),
+]),
     ChangelogVersion(version="1.8.145", date="2026-12-05", items=[
     ChangelogItem(kind="修复", text="修了后台听歌时开着导航, 播着播着"
                                    "自己就断了再也接不上 —— 导航播报会把"

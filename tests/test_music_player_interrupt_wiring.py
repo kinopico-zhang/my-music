@@ -91,10 +91,11 @@ def test_music_ghost_probe_at_start_and_thaw_wiring():
     assert "if (playInterrupted ||" in audio_js
     assert "(!audioElement().paused && Date.now() - lastTimeupdateAt > 5000))" \
         in audio_js
-    # ② 解冻自愈: 回前台 + 幽灵 (30 秒门槛) → pauseAudio 归位
+    # ② 解冻自愈: 回前台 + 幽灵 (30 秒门槛) → 归位诚实暂停 (1.8.147 加打点)
     assert 'document.addEventListener("visibilitychange"' in audio_js
     assert 'document.visibilityState === "visible"' in audio_js
-    assert "Date.now() - lastTimeupdateAt > 30000) pauseAudio();" in audio_js
+    assert "Date.now() - lastTimeupdateAt > 30000) {" in audio_js
+    assert 'logPlayback("unfreeze"' in audio_js
 
 
 def test_music_ghost_heal_during_playback_wiring():
@@ -112,22 +113,25 @@ def test_music_ghost_heal_during_playback_wiring():
                 ).read_text(encoding="utf-8")
     heal_js = (MUSIC_STATIC / "js" / "music-player-ghost-heal.js"
                ).read_text(encoding="utf-8")
+    heal_driver_js = (MUSIC_STATIC / "js" / "music-player-heal.js"
+                      ).read_text(encoding="utf-8")
     html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
-    # 判定器进 audio-events (定义先于使用 — 加载序), timeupdate 里就地判
-    assert "const ghostHeal = createGhostHealDetector();" in audio_js
-    assert audio_js.index("const ghostHeal = createGhostHealDetector();") \
-        < audio_js.index("function maybeHealGhostPlayback()")
+    # 判定器实例 + 医法住 heal 驱动文件 (1.8.147 从 audio-events 拆出,
+    # 定义先于使用 — 加载序), timeupdate 快驱动照旧在 audio-events
+    assert "const ghostHeal = createGhostHealDetector();" in heal_driver_js
+    assert heal_driver_js.index("const ghostHeal = createGhostHealDetector();") \
+        < heal_driver_js.index("function maybeHealGhostPlayback()")
     assert "maybeHealGhostPlayback();" in audio_js   # timeupdate 每拍过判定
     assert audio_js.index("lastTimeupdateAt = Date.now();") \
         < audio_js.index("maybeHealGhostPlayback();")
     # 医法 = 打断解锁路 (load 重挂 + 进度放回), 医果打点 (成功/被拒不硬抢)
     assert "playInterrupted = true;         // 医的也是打断解锁路" in audio_js
-    assert 'unlockPlay().then(() => logPlayback("heal-ok"' in audio_js
-    assert 'logPlayback("heal-rejected"' in audio_js
+    assert 'unlockPlay().then(() => logPlayback("heal-ok"' in heal_driver_js
+    assert 'logPlayback("heal-rejected"' in heal_driver_js
     # 医失败不留僵尸: 界面按钮同步成诚实暂停
-    assert "updatePlayButtons();\n    });" in audio_js
-    # 拖进度条不误医 / 换源归零
-    assert "if (!currentTrack || scrubbing) return;" in audio_js
+    assert "updatePlayButtons();\n    });" in heal_driver_js
+    # 拖进度条不误医 (住 heal 驱动) / 换源归零 (noteAudioSourceChanged 在 audio-events)
+    assert "if (!currentTrack || scrubbing) return;" in heal_driver_js
     assert "ghostHeal.reset();   // 1.8.145 幽灵判定随换源归零" in audio_js
     # 纯逻辑本体: 冻结门槛 / 退避 / 封顶 (数值与 node 决策表同源);
     # 进度门槛 0.05 (2026-12-06 回归修: 0.3 > 稳态 4Hz×1x 单拍 0.25s,
@@ -136,10 +140,12 @@ def test_music_ghost_heal_during_playback_wiring():
     assert "const FREEZE_MS = 10000;" in heal_js
     assert "const BACKOFF_MS = [20000, 40000, 80000, 160000];" in heal_js
     assert "MAX_HEALS" in heal_js
-    # 遥测打点 (1.8.145): 打断认出/自愈出手/医果/复活 (带死时长) 全打
+    # 遥测打点 (1.8.145): 打断认出 (audio-events pause 路)/自愈出手
+    # (heal 驱动)/医果/复活 (带死时长) 全打
     assert 'logPlayback("interrupt"' in audio_js
-    assert 'logPlayback("ghost-heal"' in audio_js
-    assert 'logPlayback("heal-ok"' in audio_js and 'logPlayback("heal-rejected"' in audio_js
+    assert 'logPlayback("ghost-heal"' in heal_driver_js
+    assert 'logPlayback("heal-ok"' in heal_driver_js \
+        and 'logPlayback("heal-rejected"' in heal_driver_js
     assert 'logPlayback("resume"' in audio_js
     assert "let lastInterruptAt = 0;" in audio_js
     # 加载序: 判定器 + 遥测发送器都先于 audio-events (定义先于调用)
@@ -148,4 +154,4 @@ def test_music_ghost_heal_during_playback_wiring():
     assert html.index("js/music-playback-log.js") \
         < html.index("js/music-player-audio-events.js")
     assert 'js/music-player-ghost-heal.js?v=2"' in html
-    assert 'js/music-player-audio-events.js?v=21"' in html
+    assert 'js/music-player-audio-events.js?v=22"' in html

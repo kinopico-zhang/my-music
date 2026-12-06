@@ -3,17 +3,22 @@
 // 1.8.70 起播即重挂锁屏键位; 1.8.71 统一起播/暂停入口 (拒播态解锁重
 // 挂); 1.8.78 打断自动续播, 1.8.83 撤 (抢别的 app 声音)。
 // 1.8.84-86 会话被夺三副面孔都修; 1.8.124 出声计数走补报队列, 离线不缺账。
-// 1.8.145 幽灵自愈挪进出声路本体 (ghost-heal 判定): 后台被导航播报夺走
-// 会话后进度冻结, 老探针的入口后台到不了 —— timeupdate 每拍过判定, 冻
-// 结超 10 秒同源重挂续播 (退避+封顶, 见 ghost-heal 头注); 后台每分钟还
-// 醒一拍 (tick 唤醒源) 正好搭车。滑杆渲染/拖动同批搬 slider; 打断全生命
-// 周期打点走 music-playback-log (interrupt/ghost-heal/heal-ok/resume)。
+// 1.8.145 幽灵自愈挪进出声路本体 (ghost-heal 判定, 1.8.147 拆去 music-
+// player-heal 并补慢轮询第二驱动): 后台被导航播报夺走会话后进度冻结,
+// timeupdate 每拍过判定, 冻结超 10 秒同源重挂续播 (退避+封顶, 见头注);
+// 后台每分钟还醒一拍 (tick 唤醒源) 正好搭车。滑杆渲染/拖动同批搬 slider;
+// 打断全生命周期打点走 music-playback-log (interrupt/ghost-heal/heal-ok/
+// resume)。1.8.147 (用户实报「点播放按钮图标不变 + 后台还是不连播」,
+// 遥测一条没到 = play()/事件全静默): ① play() 挂起看门狗 (拆去 music-
+// player-play-watchdog) —— iOS 会话被占时 promise 可能永不落定, 事件一
+// 个不发 (按钮僵尸+遥测全盲), 5 秒无动静留档病因, 自愈循环照医; ② 幽灵判定加
+// 慢轮询第二驱动 —— timeupdate 只有出声才发, 哑死态采不到样; ③ 起播/
+// 点按/换源/播完/解冻全打点, 打断故事不再有盲区。
 "use strict";
 /* global $, audioElement, bindScrubber, enhanceSliderTouch, currentTrack,
-          createGhostHealDetector, renderTimes, logPlayback,
-          highlightActiveLyric,
-          maybeHandoffEarly, notePlaybackFailed, notePlaybackSucceeded,
-          playbackDuration,
+          ghostHeal, highlightActiveLyric, logPlayback,
+          maybeHandoffEarly, maybeHealGhostPlayback, notePlaybackFailed, notePlaybackSucceeded,
+          playbackDuration, playWithWatchdog, renderTimes,
           playQueue, playRecorded: writable, playerNext,
           rearmMediaSession, reportPlay, savePlayerState, savePlayerStateThrottled, updateMediaSession,
           scrubbing: writable, syncPositionState, updatePlayButtons */
@@ -27,27 +32,6 @@ let playInterrupted = false;  // 系统掐的暂停 (别的 App 抢声音): 下�
 let lastTimeupdateAt = 0;     // 元素最近一次报 timeupdate 的时刻 (幽灵播放探针, 会话被夺/页面冻结后停更)
 let lastInterruptAt = 0;      // 打断认出的时刻 (1.8.145 遥测: 复活时带上死了多久)
 
-const ghostHeal = createGhostHealDetector();   // 1.8.145 出声路上的幽灵自愈判定
-
-/** 幽灵自愈 (1.8.145): 判定器说该医了 —— 同源重挂续播 (unlockPlay 保进度,
-    拒了=对方还占着会话, 下次醒再试, 判定器管退避和封顶)。拖进度条时
-    (scrubbing) 进度本来就不走, 别误医。 */
-function maybeHealGhostPlayback() {
-  const audio = audioElement();
-  if (!currentTrack || scrubbing) return;
-  if (!ghostHeal.sample(Date.now(), audio.currentTime, audio.paused)) return;
-  playInterrupted = true;         // 医的也是打断解锁路: load() 重挂 + 进度放回
-  lastInterruptAt = lastInterruptAt || Date.now();
-  logPlayback("ghost-heal", `第 ${ghostHeal.healCount()} 刀`);
-  unlockPlay().then(() => logPlayback("heal-ok", "重挂续播成功"))
-    .catch((error) => {
-      // 医失败 (对方占着会话/play 被拒): load 已把元素掐停 —— 界面同步成
-      // 诚实暂停, 别留「按钮显示在播、实际没声」的僵尸 (2026-12-06 实报)
-      logPlayback("heal-rejected", String(error && error.name || error));
-      updatePlayButtons();
-    });
-}
-
 function startAudio() {
   // 1.8.86 幽灵探针在起播入口本体: 自称在播但 timeupdate 停更超 5 秒 =
   // 会话早被夺走/页面冻过, 裸 play() 只会假成功没声 —— 直接重挂, 全入口盖住。
@@ -58,7 +42,7 @@ function startAudio() {
   // 1.8.84 裸 play() 被拒 (AbortError 除外 —— 换源/暂停的正常接力): 元素
   // 被掐进拒播态而打断旗没立上 —— 当被打断重挂再试一把, 再拒照实抛。
   // 只在明确起播请求后兜, 绝不自己开声 (1.8.83 撤自动续播的规矩不破)。
-  return audioElement().play().catch((error) => {
+  return playWithWatchdog(audioElement()).catch((error) => {
     if (error && error.name === "AbortError") throw error;
     playInterrupted = true;
     return unlockPlay();
@@ -72,9 +56,11 @@ function unlockPlay() {
   const audio = audioElement();
   const at = audio.currentTime;
   const resumable = at > 0 && isFinite(audio.duration) && at < audio.duration - 1;
+  playInterrupted = true;         // 医的也是打断解锁路: load() 重挂 + 进度放回
+  logPlayback("unlock", `同源重挂 @${Math.round(at)}s`);
   audio.load();
   if (resumable) audio.currentTime = at;
-  return audio.play().then((result) => {
+  return playWithWatchdog(audio).then((result) => {
     playInterrupted = false;   // 出声在望, 打断态正式销
     return result;
   });
@@ -128,8 +114,14 @@ function bindPlayerAudioEvents(audio) {
   // 回前台这刻把幽灵播放归位成诚实暂停, 点播放即真声。30 秒门槛防误伤。
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" &&
-        !audio.paused && Date.now() - lastTimeupdateAt > 30000) pauseAudio();
+        !audio.paused && Date.now() - lastTimeupdateAt > 30000) {
+      logPlayback("unfreeze", "回前台把幽灵播放归位成诚实暂停");
+      pauseAudio();
+    }
   });
+
+  // 1.8.147 幽灵判定的第二驱动 (慢轮询) 拆去 music-player-heal —— 这边
+  // timeupdate 每拍照旧过判定 (出声路的快驱动)。
 
   audio.addEventListener("playing", () => {
     rearmMediaSession();   // 1.8.70 iOS 认出声那刻的键位, 重挂 (幂等)
@@ -182,6 +174,7 @@ function bindPlayerAudioEvents(audio) {
     highlightActiveLyric();
   });
   audio.addEventListener("ended", () => {
+    logPlayback("ended", currentTrack ? `#${currentTrack.track_id} 自然播完` : "自然播完");
     if (playQueue && playQueue.repeat === "one") {   // 单曲循环: 回开头重播
       audio.currentTime = 0;
       playRecorded = false;   // 1.8.142: 每圈都是一遍完整收听, 重报一次
@@ -193,6 +186,7 @@ function bindPlayerAudioEvents(audio) {
   audio.addEventListener("error", () => {
     // 兜底在 music-player-sources (notePlaybackFailed): 1.8.96 起出错一律
     // 不跳歌 —— 缓存救回或挂起重试, 跳过是用户才能定的
+    logPlayback("element-error", `code=${audio.error ? audio.error.code : "?"}`);
     if (currentTrack) notePlaybackFailed();
   });
 

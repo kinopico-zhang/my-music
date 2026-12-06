@@ -1,0 +1,90 @@
+"""My Music 播放器 play() 挂起看门狗接线测试 (1.8.147): iOS 会话被
+导航占着时 play() 的 promise 永不落定 —— 事件全静默 (按钮僵尸/遥测全
+盲/自愈采不到样)。拆自 test_music_player_interrupt_wiring.py (超 200 行
+按域分家)。"""
+
+from tests.music_static_files import MUSIC_STATIC
+
+
+def test_music_play_hang_watchdog_wiring():
+    """1.8.147 修「点播放按钮图标不变 + 后台还是不能连播」(用户实报
+    2026-12-06 第二轮, 生产实锤: 新版脚本已加载、viewport 打点能到、
+    playback-doctor.jsonl 却一条没有 = play()/audio 事件全静默)。根因:
+    iOS 会话被导航占着时 audio.play() 的 promise 可能永不落定 —— 不
+    resolve 也不 reject, play/pause/playing 事件一个不发: updatePlay-
+    Buttons 全靠事件刷 (按钮僵尸), logPlayback 全挂事件上 (遥测全盲),
+    timeupdate 也不发 (幽灵判定采不到样 = 自愈永远不出手)。三刀接线:
+    ① playWithWatchdog 包住所有 play() 调用 —— 挂起窗口内元素有动静
+    (progress/timeupdate 等装载推进事件) 就续命, 数据到位 (readyState
+    ≥2) 还 5 秒无动静 = 挂起: 只打点留证 (play-hang) 不动元素 —— 挂起
+    态与幽灵态签名相同 (自称在播/进度冻结/无事件), 自愈循环 (退避+封顶)
+    本来就是医它的, 掐 pause 反而伪装成用户暂停把重试循环掐死; 慢网
+    (readyState<2 还在拉数据) 只续命不记挂;
+    ② 幽灵判定加第二驱动 —— setInterval 慢轮询: timeupdate 只有出声才
+    发, 哑死态采不到样; 后台冻结期间不跑, 但 iOS 每分钟的唤醒拍会补触发
+    overdue 的 interval (E2E 可用 __GHOST_POLL_MS 调快);
+    ③ 打点铺满: tap (播停键点按, 元素当时态)/unlock (重挂)/ended (自然
+    播完)/element-error/unfreeze (回前台归位)/boot/restore (开局与现场
+    恢复), JS 运行错与未捕获拒绝也进档 (music-playback-log 挂 error/
+    unhandledrejection, 同消息只记前 3 次)。"""
+    audio_js = (MUSIC_STATIC / "js" / "music-player-audio-events.js"
+                ).read_text(encoding="utf-8")
+    watchdog_js = (MUSIC_STATIC / "js" / "music-player-play-watchdog.js"
+                   ).read_text(encoding="utf-8")
+    heal_js = (MUSIC_STATIC / "js" / "music-player-heal.js"
+               ).read_text(encoding="utf-8")
+    queue_js = (MUSIC_STATIC / "js" / "music-player-queue.js"
+                ).read_text(encoding="utf-8")
+    log_js = (MUSIC_STATIC / "js" / "music-playback-log.js"
+              ).read_text(encoding="utf-8")
+    boot_js = (MUSIC_STATIC / "js" / "music-player-boot.js"
+               ).read_text(encoding="utf-8")
+    persistence_js = (MUSIC_STATIC / "js" / "music-player-persistence.js"
+                      ).read_text(encoding="utf-8")
+    html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
+    # ① 看门狗: 所有 play() 都过它 (startAudio 裸路 + unlockPlay 重挂路)
+    assert "function playWithWatchdog(audio) {" in watchdog_js
+    assert audio_js.count("playWithWatchdog(audioElement())") == 1
+    assert audio_js.count("return playWithWatchdog(audio).then") == 1
+    # 挂起判定: 有动静续命 + 数据到位才算挂起 (慢网 readyState<2 只续命)
+    assert 'if (audio.readyState < 2) { arm(); return; }' in watchdog_js
+    # 挂起只留证不动元素: 掐 pause 会把挂起态伪装成「用户暂停」, 判定器
+    # 的用户暂停闸会把自愈重试循环掐死 (会话空出来也不自动续播了)
+    assert "audio.pause();" not in watchdog_js
+    assert 'logPlayback("play-hang", "play() 5 秒不落定且元素无动静");' \
+        in watchdog_js
+    assert 'logPlayback("play-hang"' in watchdog_js
+    # 挂起窗参数可调 (E2E __PLAY_HANG_MS 调快), 生产默认 5 秒
+    assert "Number(window.__PLAY_HANG_MS) || 5000" in watchdog_js
+    # ② 第二驱动: 慢轮询 (生产 30 秒, E2E __GHOST_POLL_MS 调快), 住 heal
+    assert "Number(window.__GHOST_POLL_MS) || 30000" in heal_js
+    assert "setInterval(maybeHealGhostPlayback, healPollMs);" in heal_js
+    # 快驱动照旧: timeupdate 每拍过判定 (audio-events 原位)
+    assert "maybeHealGhostPlayback();" in audio_js
+    # 加载序: 判定器 → 看门狗 → 驱动 → audio-events (定义先于使用)
+    assert "createGhostHealDetector();" in heal_js
+    assert html.index("js/music-player-ghost-heal.js") \
+        < html.index("js/music-player-play-watchdog.js") \
+        < html.index("js/music-player-heal.js") \
+        < html.index("js/music-player-audio-events.js")
+    assert 'js/music-player-play-watchdog.js?v=1"' in html
+    assert 'js/music-player-heal.js?v=1"' in html
+    # ③ 打点铺满: 播停键点按 (元素当时态进 detail) / 重挂 / 播完 / 元素错
+    assert 'logPlayback("tap"' in queue_js
+    assert 'logPlayback("unlock"' in audio_js
+    assert 'logPlayback("ended"' in audio_js
+    assert 'logPlayback("element-error"' in audio_js
+    assert 'logPlayback("boot"' in boot_js
+    assert 'logPlayback("restore"' in persistence_js
+    # JS 错/未捕获拒绝也进档: 同消息只记前 3 次 (防刷爆滚动档)
+    assert 'addEventListener("error"' in log_js
+    assert 'addEventListener("unhandledrejection"' in log_js
+    assert "if (seen <= 3) logPlayback(kind, text.slice(0, 80), 0, -1);" in log_js
+    # 早期错误安全: 显式 trackId=0/pos=-1 绕开 currentTrack (此时可能未定义)
+    assert "logPlayback(kind, text.slice(0, 80), 0, -1);" in log_js
+    # 本批升号 (内容变了, 缓存家法)
+    assert 'js/music-player-audio-events.js?v=22"' in html
+    assert 'js/music-playback-log.js?v=2"' in html
+    assert 'js/music-player-boot.js?v=4"' in html
+    assert 'js/music-player-persistence.js?v=8"' in html
+    assert 'js/music-player-queue.js?v=16"' in html
