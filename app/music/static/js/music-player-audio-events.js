@@ -1,23 +1,15 @@
 // music-player-audio-events — My Music 播放器 audio 元素事件 (出声计数/进度/播完切歌/兜底存档)。
 // 拆自 music-player.js (结构化重构: 按逻辑再切一刀, 前半按钮事件留在 music-player-events)。
-// 1.8.70 起播即重挂锁屏键位 (iOS 只认出声那刻的键位), play/playing 各挂一遍。
-// 1.8.71 起播/暂停统一入口: iOS 被别的 App 打断会把 audio 掐进「拒播」态,
-// 直接 play() 不走 —— 非自发 pause 记成打断, 下次起播先同源 load() 重挂
-// 解锁, 进度放回原位 (1.8.73 两道闸: 换源补刀不算; seek 位置对时长才放行)。
-// 1.8.74 进度显示不信 audio.duration (流上 seek 后翻脸), 换库时长。
-// 1.8.76 播放挂了交给 notePlaybackFailed (缓存救回/连挂封顶), 不只弹一句。
-// 1.8.78 加过「打断后自动续播」, 1.8.83 撤了 (自动恢复抢别的 app 声音)。
-// 1.8.84-86 会话被夺的三副面孔都修: 裸 play() 被拒当打断重挂; 没收
-// pause 的幽灵 (paused false + timeupdate 停更超 5 秒) 记打断; 起播入口
-// 直接探, 解冻回前台自愈。
-// 1.8.124 出声计数走补报队列 (play-outbox.js), 排行离线不缺账。
+// 1.8.70 起播即重挂锁屏键位; 1.8.71 统一起播/暂停入口 (拒播态解锁重
+// 挂); 1.8.78 打断自动续播, 1.8.83 撤 (抢别的 app 声音)。
+// 1.8.84-86 会话被夺三副面孔都修; 1.8.124 出声计数走补报队列, 离线不缺账。
 // 1.8.145 幽灵自愈挪进出声路本体 (ghost-heal 判定): 后台被导航播报夺走
 // 会话后进度冻结, 老探针的入口后台到不了 —— timeupdate 每拍过判定, 冻
 // 结超 10 秒同源重挂续播 (退避+封顶, 见 ghost-heal 头注); 后台每分钟还
 // 醒一拍 (tick 唤醒源) 正好搭车。滑杆渲染/拖动同批搬 slider; 打断全生命
 // 周期打点走 music-playback-log (interrupt/ghost-heal/heal-ok/resume)。
 "use strict";
-/* global $, audioElement, bindScrubber, currentTrack,
+/* global $, audioElement, bindScrubber, enhanceSliderTouch, currentTrack,
           createGhostHealDetector, renderTimes, logPlayback,
           highlightActiveLyric,
           maybeHandoffEarly, notePlaybackFailed, notePlaybackSucceeded,
@@ -48,7 +40,12 @@ function maybeHealGhostPlayback() {
   lastInterruptAt = lastInterruptAt || Date.now();
   logPlayback("ghost-heal", `第 ${ghostHeal.healCount()} 刀`);
   unlockPlay().then(() => logPlayback("heal-ok", "重挂续播成功"))
-    .catch((error) => logPlayback("heal-rejected", String(error && error.name || error)));
+    .catch((error) => {
+      // 医失败 (对方占着会话/play 被拒): load 已把元素掐停 —— 界面同步成
+      // 诚实暂停, 别留「按钮显示在播、实际没声」的僵尸 (2026-12-06 实报)
+      logPlayback("heal-rejected", String(error && error.name || error));
+      updatePlayButtons();
+    });
 }
 
 function startAudio() {
@@ -120,7 +117,10 @@ function noteAudioSourceChanged() {
 function bindPlayerAudioEvents(audio) {
   // 滑杆命中区增强 (进度条轨道 7px 手指按不准, 外面垫 28px 拖拽面):
   // 1.8.76 拆去 music-player-slider, 代码逐字节未动
-  // 1.8.145 滑杆渲染/拖动整块搬去 music-player-slider (本模块顶到 200 行帽)
+  // 滑杆三件套 (1.8.145 渲染/拖动块搬 slider 时误删了 enhanceSliderTouch
+  // —— 外观层跟着丢 (appearance:none 挂在 .slider-hit input 选择器上),
+  // 进度条退回 iOS 原生 range「左粗右细」, 2026-12-06 用户实报, 补回)
+  enhanceSliderTouch($("#fp-scrub"));
   bindScrubber(audio);
 
   // 解冻自愈 (1.8.86, 实报第三轮): 看长视频期间 iOS 冻结整个页面, 控制中

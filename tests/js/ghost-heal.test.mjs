@@ -86,6 +86,30 @@ test("换源归零: reset 后从头判", () => {
   assert.equal(d.sample(...playing(FREEZE_MS, 0)), true);    // 新源冻结照医
 });
 
+test("稳态 4Hz 正常播放 30 秒零误医 (2026-12-06 生产回归钉)", () => {
+  // 真实节律: timeupdate 稳态 4 次/秒 (1.8.144 注释口径), 每拍走 0.25s ——
+  // 旧门槛 0.3 > 0.25 把每拍都读成冻结, 任何歌播 10 秒必触发假幽灵自愈
+  // (iOS 后台里 load+play 被拒 → 连播全死 + 播放按钮状态错位)。
+  const d = createGhostHealDetector();
+  let t = 0, pos = 100;
+  let heals = 0;
+  for (let i = 0; i < 120; i++) {          // 120 拍 × 250ms = 30 秒
+    t += 250; pos += 0.25;
+    if (d.sample(t, pos, false)) heals += 1;
+  }
+  assert.equal(heals, 0, `稳态 4Hz 误医 ${heals} 次`);
+});
+
+test("慢速 0.5x (4Hz 每拍 0.125s) 也不误医", () => {
+  const d = createGhostHealDetector();
+  let t = 0, pos = 0, heals = 0;
+  for (let i = 0; i < 80; i++) {
+    t += 250; pos += 0.125;
+    if (d.sample(t, pos, false)) heals += 1;
+  }
+  assert.equal(heals, 0);
+});
+
 test("封顶数与退避表自洽 (1 + 退避档数)", () => {
   assert.equal(MAX_HEALS, 1 + BACKOFF_MS.length);
   assert.equal(FREEZE_MS, 10000);

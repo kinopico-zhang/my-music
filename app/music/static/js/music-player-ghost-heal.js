@@ -15,7 +15,11 @@
 // 每次打断都当场医好, 长视频/电话场景最多探几下就闭嘴。
 /* exported createGhostHealDetector */
 
-const PROGRESS_EPSILON = 0.3;     // 进度挪了这么多才算真在走 (毫秒级抖动不算)
+// 2026-12-06 生产回归修: 门槛必须小于「最快事件节律下的单拍步长」——
+// timeupdate 稳态 4 次/秒 (1.8.144 口径), 1x 每拍 0.25s; 0.3 的门槛把每拍
+// 都读成冻结, 任何歌播 10 秒必触发假幽灵 (iOS 后台 load+play 被拒 → 连播
+// 全死)。0.05: 1x/0.5x/0.25x 全档清得过, 真冻结 (位置纹丝不动) 照咬。
+const PROGRESS_EPSILON = 0.05;
 const FREEZE_MS = 10000;          // 冻结多久才判幽灵 (缓冲卡顿别误伤)
 const BACKOFF_MS = [20000, 40000, 80000, 160000];   // 连挂退避 (第 1 次医完仍冻着, 之后的间隔)
 const MAX_HEALS = 1 + BACKOFF_MS.length;            // 封顶 5 次, 之后等进度复位

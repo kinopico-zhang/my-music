@@ -123,11 +123,16 @@ def test_music_ghost_heal_during_playback_wiring():
     # 医法 = 打断解锁路 (load 重挂 + 进度放回), 医果打点 (成功/被拒不硬抢)
     assert "playInterrupted = true;         // 医的也是打断解锁路" in audio_js
     assert 'unlockPlay().then(() => logPlayback("heal-ok"' in audio_js
-    assert '.catch((error) => logPlayback("heal-rejected"' in audio_js
+    assert 'logPlayback("heal-rejected"' in audio_js
+    # 医失败不留僵尸: 界面按钮同步成诚实暂停
+    assert "updatePlayButtons();\n    });" in audio_js
     # 拖进度条不误医 / 换源归零
     assert "if (!currentTrack || scrubbing) return;" in audio_js
     assert "ghostHeal.reset();   // 1.8.145 幽灵判定随换源归零" in audio_js
-    # 纯逻辑本体: 冻结门槛 / 退避 / 封顶 (数值与 node 决策表同源)
+    # 纯逻辑本体: 冻结门槛 / 退避 / 封顶 (数值与 node 决策表同源);
+    # 进度门槛 0.05 (2026-12-06 回归修: 0.3 > 稳态 4Hz×1x 单拍 0.25s,
+    # 正常播放被读成冻结 → 假幽灵风暴 → iOS 后台连播全死 + 按钮错位)
+    assert "const PROGRESS_EPSILON = 0.05;" in heal_js
     assert "const FREEZE_MS = 10000;" in heal_js
     assert "const BACKOFF_MS = [20000, 40000, 80000, 160000];" in heal_js
     assert "MAX_HEALS" in heal_js
@@ -142,5 +147,5 @@ def test_music_ghost_heal_during_playback_wiring():
         < html.index("js/music-player-audio-events.js")
     assert html.index("js/music-playback-log.js") \
         < html.index("js/music-player-audio-events.js")
-    assert 'js/music-player-ghost-heal.js?v=1"' in html
-    assert 'js/music-player-audio-events.js?v=20"' in html
+    assert 'js/music-player-ghost-heal.js?v=2"' in html
+    assert 'js/music-player-audio-events.js?v=21"' in html
