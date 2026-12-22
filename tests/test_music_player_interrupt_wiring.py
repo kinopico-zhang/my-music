@@ -9,9 +9,12 @@ def test_music_interrupt_auto_resume_removed():
     """1.8.83 撤「打断后自动续播」(用户实报: 切到别的 app 看视频, 这边
     自动恢复的音乐会把视频的声音抢走)。1.8.78 的整套小步重试排程
     (INTERRUPT_RESUME_DELAYS / scheduleInterruptResume / cancelInterruptResume)
-    全数退场 —— 打断后想接着播自己点 (锁屏键/回 app 点播放)。1.8.71 的
-    同源重挂解锁原样保留: 认出打断只立旗 (playInterrupted), 下次手动起播
-    仍先 load() 重挂、进度过闸放回 (1.8.73 的 seek 闸还在)。"""
+    全数退场 —— 打断一落地绝不排小步重试抢别的 app 声音。1.8.149 例外
+    (小红书实案): 回前台这刻 + 打断旗在 + 元素停着 → unlockPlay 自动续播
+    (visibilitychange 钩子, 见 test_music_visible_auto_resume_wiring) ——
+    人都回 app 了不算抢; 1.8.71 的同源重挂解锁原样保留: 认出打断只立旗
+    (playInterrupted), 下次手动起播仍先 load() 重挂、进度过闸放回
+    (1.8.73 的 seek 闸还在)。"""
     audio_js = (MUSIC_STATIC / "js" / "music-player-audio-events.js"
                 ).read_text(encoding="utf-8")
     sources_js = (MUSIC_STATIC / "js" / "music-player-sources.js"
@@ -91,11 +94,14 @@ def test_music_ghost_probe_at_start_and_thaw_wiring():
     assert "if (playInterrupted ||" in audio_js
     assert "(!audioElement().paused && Date.now() - lastTimeupdateAt > 5000))" \
         in audio_js
-    # ② 解冻自愈: 回前台 + 幽灵 (30 秒门槛) → 归位诚实暂停 (1.8.147 加打点)
-    assert 'document.addEventListener("visibilitychange"' in audio_js
-    assert 'document.visibilityState === "visible"' in audio_js
-    assert "Date.now() - lastTimeupdateAt > 30000) {" in audio_js
-    assert 'logPlayback("unfreeze"' in audio_js
+    # ② 解冻自愈: 回前台 + 幽灵 (30 秒门槛) → 归位诚实暂停 (1.8.147 加打点;
+    # 1.8.149 起整块搬去 music-player-thaw.js, 200 行帽分家)
+    thaw_js = (MUSIC_STATIC / "js" / "music-player-thaw.js"
+               ).read_text(encoding="utf-8")
+    assert 'document.addEventListener("visibilitychange"' in thaw_js
+    assert 'if (document.visibilityState !== "visible") return;' in thaw_js
+    assert "Date.now() - lastTimeupdateAt > 30000) {" in thaw_js
+    assert 'logPlayback("unfreeze"' in thaw_js
 
 
 def test_music_ghost_heal_during_playback_wiring():
@@ -154,4 +160,35 @@ def test_music_ghost_heal_during_playback_wiring():
     assert html.index("js/music-playback-log.js") \
         < html.index("js/music-player-audio-events.js")
     assert 'js/music-player-ghost-heal.js?v=2"' in html
-    assert 'js/music-player-audio-events.js?v=23"' in html
+    assert 'js/music-player-audio-events.js?v=24"' in html
+
+
+def test_music_visible_auto_resume_wiring():
+    """1.8.149 修「开别的 app 看视频超 3 秒, 关掉后音乐再也不回来」(用户
+    实报 2026-12-21 小红书案): <3 秒的短打断 iOS 系统自己续 (用户实测秒关
+    能回); 长打断 iOS 不再恢复, PWA 后台又冻着 (timeupdate/setInterval 全
+    停, 每分钟唤醒拍也只在出声时才有) —— 回前台这刻是唯一可靠的出手时机。
+    打断旗 (playInterrupted = 系统 pause-unowned 认出) + 元素停着 →
+    unlockPlay 同源重挂续播。误医闸: 用户自己暂停走 pauseByApp (旗不立);
+    幽灵在播态先归位诚实暂停 (unfreeze 分支带 return, 不再顺嘴续播);
+    被拒 = 诚实暂停不留僵尸 (1.8.147 医失败同款)。"""
+    thaw_js = (MUSIC_STATIC / "js" / "music-player-thaw.js"
+               ).read_text(encoding="utf-8")
+    audio_js = (MUSIC_STATIC / "js" / "music-player-audio-events.js"
+                ).read_text(encoding="utf-8")
+    html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
+    # 回前台钩子 (1.8.149 起住 thaw.js): visible 先判幽灵归位 (带 return),
+    # 再判打断旗自动续播
+    assert "pauseAudio();\n    return;" in thaw_js
+    assert "if (playInterrupted && audio.paused && currentTrack) {" in thaw_js
+    assert 'logPlayback("auto-resume"' in thaw_js
+    assert "unlockPlay().catch(() => updatePlayButtons());" in thaw_js
+    # 1.8.78 的排程机器名不许回潮 (自动续播只有回前台这一条路)
+    assert "scheduleInterruptResume" not in thaw_js
+    # unlockPlay 从 audio-events 导出 (thaw 调它); 加载序: thaw 在后
+    assert "startAudio, unlockPlay */" in audio_js
+    assert html.index("js/music-player-thaw.js?v=1") \
+        > html.index("js/music-player-audio-events.js?v=24")
+    # 升号防中间态缓存 (audio-events v24 / thaw v1)
+    assert 'js/music-player-audio-events.js?v=24"' in html
+    assert 'js/music-player-thaw.js?v=1"' in html

@@ -8,6 +8,15 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.149", date="2026-12-22", items=[
+    ChangelogItem(kind="修复", text="修了开着别的 app 看视频, 回到听歌"
+                                   "这边音乐不再自己接着放 —— 几秒内关掉"
+                                   "视频系统会自动把歌接回来, 打断久了它"
+                                   "就不管了, 应用在后台又冻着没人能出"
+                                   "手; 现在切回应用那一刻, 被打断的歌自"
+                                   "动从断点接着放 (自己主动暂停的不受影"
+                                   "响)。"),
+]),
     ChangelogVersion(version="1.8.148", date="2026-12-06", items=[
     ChangelogItem(kind="修复", text="修了播放时按钮一直显示播放形、一首"
                                    "放完也不接着放下一首 —— 手机里缓存的"

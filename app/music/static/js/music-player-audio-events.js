@@ -23,7 +23,7 @@
           rearmMediaSession, reportPlay, savePlayerState, savePlayerStateThrottled, updateMediaSession,
           scrubbing: writable, syncPositionState, updatePlayButtons */
 /* exported bindPlayerAudioEvents, noteAudioSourceChanged, pauseAudio,
-            startAudio */
+            startAudio, unlockPlay */
 
 // ------------------------------------------------ 起播/暂停 (audio 元素的主人)
 
@@ -101,17 +101,6 @@ function noteAudioSourceChanged() {
 }
 
 function bindPlayerAudioEvents(audio) {
-  // 解冻自愈 (1.8.86, 实报第三轮): 看长视频期间 iOS 冻结整个页面, 控制中
-  // 心按键没人接 (viewport 医生事件迟到 8 分钟为证) —— 冻结的页面救不了,
-  // 回前台这刻把幽灵播放归位成诚实暂停, 点播放即真声。30 秒门槛防误伤。
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" &&
-        !audio.paused && Date.now() - lastTimeupdateAt > 30000) {
-      logPlayback("unfreeze", "回前台把幽灵播放归位成诚实暂停");
-      pauseAudio();
-    }
-  });
-
   // 1.8.147 幽灵判定的第二驱动 (慢轮询) 拆去 music-player-heal —— 这边
   // timeupdate 每拍照旧过判定 (出声路的快驱动)。
 
