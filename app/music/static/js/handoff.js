@@ -11,6 +11,31 @@
 const HANDOFF_WINDOW_S = 0.45;
 /** 剩余回到这之上 = 新曲时间轴, 接力资格复位 (末尾可再次触发)。 */
 const HANDOFF_RESET_S = 1;
+/** 假 ended 容差: 结束时进度离库时长不到这数 = 真播完。 */
+const FAKE_END_TOLERANCE_S = 5;
+/** 短曲不判假 ended: iOS 常把短曲提前几秒收尾, 属正常 (20s 曲收在 14s)。 */
+const FAKE_END_MIN_TRACK_S = 60;
+/** 同曲连续假 ended 次数上限: 重挂后又立刻假 = 网络真死, 停手等用户。 */
+const FAKE_END_MAX_STREAK = 3;
+
+/**
+ * 这个 ended 是假的吗? (1.8.151) 流连接被系统杀掉 (后台冻结/弱网) 后,
+ * iOS 把「缓冲播尽 + 拉不到后续」当成媒体播完发 ended —— 服务日志
+ * 12-09~12-21 六起实锤 (结束时进度离库时长 20~267 秒, 每起紧跟下一首
+ * element-error code=4)。库时长是可信基准 (元素时长在 iOS 流上会翻脸,
+ * 见 slider 头注)。假 ended 不切歌: 同源重挂续播 (调用方)。
+ * @param {Object} state
+ * @param {number} state.pos       ended 时刻的元素进度
+ * @param {number} state.duration  库时长 (可信基准)
+ * @param {number} state.streak    本曲连续假 ended 次数 (防死循环)
+ * @returns {boolean} true = 假的, 别切歌
+ */
+function isFakeEnded(state) {
+  const { pos, duration, streak } = state;
+  if (!(duration >= FAKE_END_MIN_TRACK_S)) return false;
+  if (pos >= duration - FAKE_END_TOLERANCE_S) return false;
+  return streak < FAKE_END_MAX_STREAK;
+}
 
 /**
  * 这一拍 timeupdate 要不要提前接力切下一曲?
@@ -37,5 +62,7 @@ function shouldHandoffEarly(state) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { HANDOFF_WINDOW_S, HANDOFF_RESET_S, shouldHandoffEarly };
+  module.exports = { HANDOFF_WINDOW_S, HANDOFF_RESET_S, shouldHandoffEarly,
+                     isFakeEnded, FAKE_END_TOLERANCE_S,
+                     FAKE_END_MIN_TRACK_S, FAKE_END_MAX_STREAK };
 }

@@ -160,7 +160,7 @@ def test_music_ghost_heal_during_playback_wiring():
     assert html.index("js/music-playback-log.js") \
         < html.index("js/music-player-audio-events.js")
     assert 'js/music-player-ghost-heal.js?v=2"' in html
-    assert 'js/music-player-audio-events.js?v=24"' in html
+    assert 'js/music-player-audio-events.js?v=25"' in html
 
 
 def test_music_visible_auto_resume_wiring():
@@ -188,7 +188,36 @@ def test_music_visible_auto_resume_wiring():
     # unlockPlay 从 audio-events 导出 (thaw 调它); 加载序: thaw 在后
     assert "startAudio, unlockPlay */" in audio_js
     assert html.index("js/music-player-thaw.js?v=1") \
-        > html.index("js/music-player-audio-events.js?v=24")
+        > html.index("js/music-player-audio-events.js?v=25")
     # 升号防中间态缓存 (audio-events v24 / thaw v1)
-    assert 'js/music-player-audio-events.js?v=24"' in html
+    assert 'js/music-player-audio-events.js?v=25"' in html
     assert 'js/music-player-thaw.js?v=1"' in html
+
+
+def test_music_fake_ended_gate_wiring():
+    """1.8.151 修「被打断后回 app 续播, 没到歌尾就被切歌」(用户实报
+    2026-12-22; 服务日志 12-09~12-21 六起假 ended 实锤: ended 时进度离
+    库时长 20~267 秒, 每起紧跟下一首 element-error code=4 —— 流连接被
+    系统杀掉后, iOS 把「缓冲播尽 + 拉不到后续」当媒体播完发 ended)。
+    对策: ended 先过闸 isFakeEnded (判定住 handoff.js, node 决策表直测):
+    库时长可信 (元素时长在 iOS 流上会翻脸), 离结尾还远 = 假的 → 不切歌,
+    unlockPlay 同源重挂续播; 连击三次 (playing 复位前) = 网络真死, 诚实
+    暂停等用户。真 ended / 短曲 / 单曲循环照旧走原路。"""
+    audio_js = (MUSIC_STATIC / "js" / "music-player-audio-events.js"
+                ).read_text(encoding="utf-8")
+    handoff_js = (MUSIC_STATIC / "js" / "handoff.js"
+                  ).read_text(encoding="utf-8")
+    html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
+    # 闸在切歌之前 (fake-ended 早于 ended 打点与 playerNext)
+    assert audio_js.index('logPlayback("fake-ended"') \
+        < audio_js.index('logPlayback("ended"')
+    assert "if (healFakeEnded" not in audio_js    # 闸住 ended 本体, 不走函数转发
+    assert "unlockPlay().catch(() => updatePlayButtons());" in audio_js
+    # 连击计数: 假 +1 / 真 ended 与出声复位
+    assert "let fakeEndedStreak = 0;" in audio_js
+    assert "fakeEndedStreak = 0;   // 真 ended: 连击复位" in audio_js
+    assert "fakeEndedStreak = 0;   // 1.8.151 出声了 = 网络活了" in audio_js
+    # 判定本体 (handoff.js) + 升号 v2 / audio-events v25
+    assert "function isFakeEnded(state) {" in handoff_js
+    assert 'js/handoff.js?v=2"' in html
+    assert 'js/music-player-audio-events.js?v=25"' in html

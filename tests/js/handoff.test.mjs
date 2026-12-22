@@ -56,3 +56,33 @@ test("窗口边界: 0.45 内动手, 出窗不动, ≤0 交给 ended 保底", () 
   assert.equal(shouldHandoffEarly({ ...BASE, remaining: 0 }).handoff, false);
   assert.equal(shouldHandoffEarly({ ...BASE, remaining: -0.5 }).handoff, false);
 });
+
+// 1.8.151 假 ended 闸决策表: 流断被 Safari 误报播完 (服务日志 12-09~
+// 12-21 六起实锤, 结束时进度离库长 20~267s, 紧跟下一首 element-error 4)。
+const { isFakeEnded, FAKE_END_TOLERANCE_S, FAKE_END_MIN_TRACK_S,
+        FAKE_END_MAX_STREAK } = require(path.join(dir, "handoff.js"));
+
+test("假 ended 常量: 容差 5s / 短曲不判 60s / 连击上限 3", () => {
+  assert.equal(FAKE_END_TOLERANCE_S, 5);
+  assert.equal(FAKE_END_MIN_TRACK_S, 60);
+  assert.equal(FAKE_END_MAX_STREAK, 3);
+});
+
+test("长歌中途 (进度离库长 20s+) → 假 ended, 不切歌", () => {
+  assert.equal(isFakeEnded({ pos: 27.9, duration: 268.9, streak: 0 }), true);
+  assert.equal(isFakeEnded({ pos: 173.3, duration: 328.1, streak: 0 }), true);
+});
+
+test("播到位 (进度在库长容差内) → 真 ended, 正常切歌", () => {
+  assert.equal(isFakeEnded({ pos: 268.6, duration: 269.0, streak: 0 }), false);
+  assert.equal(isFakeEnded({ pos: 302.9, duration: 305.5, streak: 0 }), false);
+});
+
+test("短曲 (<60s) 不判: iOS 常把短曲提前几秒收尾, 属正常", () => {
+  assert.equal(isFakeEnded({ pos: 14.3, duration: 20.8, streak: 0 }), false);
+});
+
+test("连击到上限 → 放弃: 网络真死别死循环, 交给用户", () => {
+  assert.equal(isFakeEnded({ pos: 27.9, duration: 268.9, streak: 3 }), false);
+  assert.equal(isFakeEnded({ pos: 27.9, duration: 268.9, streak: 2 }), true);
+});

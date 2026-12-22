@@ -8,6 +8,15 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.151", date="2026-12-22", items=[
+    ChangelogItem(kind="修复", text="修了被打断后回到应用接着听, 歌明明还"
+                                   "没放完却自己跳到下一首 —— 后台冻结时"
+                                   "系统掐断了下载, 应用把「缓冲放完了」"
+                                   "误当成整首放完; 现在按库里这首歌的真"
+                                   "实时长把关, 差得远就不跳歌, 原地重新"
+                                   "接上下载继续放 (连着三次接不上就先停"
+                                   "下等你点, 网络真断了不空转)"),
+]),
     ChangelogVersion(version="1.8.150", date="2026-12-22", items=[
     ChangelogItem(kind="修复", text="修了控制中心播放按钮的两处不对劲: 按"
                                    "了没反应时以前一点痕迹都不留 (查不了"

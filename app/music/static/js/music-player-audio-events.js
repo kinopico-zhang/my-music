@@ -1,27 +1,23 @@
 // music-player-audio-events — My Music 播放器 audio 元素事件 (出声计数/进度/播完切歌/兜底存档)。
 // 拆自 music-player.js (结构化重构: 按逻辑再切一刀, 前半按钮事件留在 music-player-events)。
-// 1.8.70 起播即重挂锁屏键位; 1.8.71 统一起播/暂停入口 (拒播态解锁重
-// 挂); 1.8.78 打断自动续播, 1.8.83 撤 (抢别的 app 声音)。
+// 1.8.70 起播重挂锁屏键位; 1.8.71 统一起播/暂停入口; 1.8.78 打断自动
+// 续播, 1.8.83 撤 (抢别的 app 声音)。
 // 1.8.84-86 会话被夺三副面孔都修; 1.8.124 出声计数走补报队列, 离线不缺账。
-// 1.8.145 幽灵自愈挪进出声路本体 (ghost-heal 判定, 1.8.147 拆去 music-
-// player-heal 并补慢轮询第二驱动): 后台被导航播报夺走会话后进度冻结,
-// timeupdate 每拍过判定, 冻结超 10 秒同源重挂续播 (退避+封顶, 见头注);
-// 后台每分钟还醒一拍 (tick 唤醒源) 正好搭车。滑杆渲染/拖动同批搬 slider;
+// 1.8.145 幽灵自愈挪进出声路本体 (判定/驱动住 music-player-heal): 后台
+// 会话被夺进度冻结, timeupdate 每拍过判定, 冻结超 10 秒重挂 (退避封顶);
 // 打断全生命周期打点走 music-playback-log (interrupt/ghost-heal/heal-ok/
-// resume)。1.8.147 (用户实报「点播放按钮图标不变 + 后台还是不连播」,
-// 遥测一条没到 = play()/事件全静默): ① play() 挂起看门狗 (拆去 music-
-// player-play-watchdog) —— iOS 会话被占时 promise 可能永不落定, 事件一
-// 个不发 (按钮僵尸+遥测全盲), 5 秒无动静留档病因, 自愈循环照医; ② 幽灵判定加
-// 慢轮询第二驱动 —— timeupdate 只有出声才发, 哑死态采不到样; ③ 起播/
-// 点按/换源/播完/解冻全打点, 打断故事不再有盲区。
+// resume)。1.8.147 (play() 挂起全静默案): 看门狗 (music-player-play-
+// watchdog) + 慢轮询第二驱动 (music-player-heal) + 全事件打点。
+// 1.8.151 假 ended 闸: 流断被 Safari 误报播完, 库时长判真假, 假的
+// 不切歌同源重挂 (判定住 handoff.js, 1.8.149 回前台钩子住 thaw.js)。
 "use strict";
 /* global $, audioElement, bindScrubber, enhanceSliderTouch, currentTrack,
-          ghostHeal, highlightActiveLyric, logPlayback,
-          maybeHandoffEarly, maybeHealGhostPlayback, notePlaybackFailed, notePlaybackSucceeded,
-          playbackDuration, playWithWatchdog, renderTimes,
-          playQueue, playRecorded: writable, playerNext,
-          rearmMediaSession, reportPlay, savePlayerState, savePlayerStateThrottled, updateMediaSession,
-          scrubbing: writable, syncPositionState, updatePlayButtons */
+          ghostHeal, highlightActiveLyric, isFakeEnded, logPlayback,
+          maybeHandoffEarly, maybeHealGhostPlayback, notePlaybackFailed,
+          notePlaybackSucceeded, playbackDuration, playWithWatchdog,
+          renderTimes, playQueue, playRecorded: writable, playerNext,
+          rearmMediaSession, reportPlay, savePlayerState, savePlayerStateThrottled,
+          updateMediaSession, scrubbing: writable, syncPositionState, updatePlayButtons */
 /* exported bindPlayerAudioEvents, noteAudioSourceChanged, pauseAudio,
             startAudio, unlockPlay */
 
@@ -31,6 +27,7 @@ let pauseByApp = false;       // 我们自己掐的 pause (按钮/锁屏/换源)
 let playInterrupted = false;  // 系统掐的暂停 (别的 App 抢声音): 下次起播先同源重挂解锁
 let lastTimeupdateAt = 0;     // 元素最近一次报 timeupdate 的时刻 (幽灵播放探针, 会话被夺/页面冻结后停更)
 let lastInterruptAt = 0;      // 打断认出的时刻 (1.8.145 遥测: 复活时带上死了多久)
+let fakeEndedStreak = 0;      // 本曲连续假 ended 次数 (1.8.151 重挂防死循环)
 
 function startAudio() {
   // 1.8.86 幽灵探针在起播入口本体: 自称在播但 timeupdate 停更超 5 秒 =
@@ -105,6 +102,7 @@ function bindPlayerAudioEvents(audio) {
   // timeupdate 每拍照旧过判定 (出声路的快驱动)。
 
   audio.addEventListener("playing", () => {
+    fakeEndedStreak = 0;   // 1.8.151 出声了 = 网络活了, 假 ended 连击复位
     rearmMediaSession();   // 1.8.70 iOS 认出声那刻的键位, 重挂 (幂等)
     if (lastInterruptAt) {   // 1.8.145 打断复活: 带上死了多久 (遥测闭环)
       logPlayback("resume", `死 ${Math.round((Date.now() - lastInterruptAt) / 60000)} 分钟`);
@@ -155,6 +153,18 @@ function bindPlayerAudioEvents(audio) {
     highlightActiveLyric();
   });
   audio.addEventListener("ended", () => {
+    // 假 ended 闸 (1.8.151): 流连接被杀后 iOS 把「缓冲播尽」当播完 (日志
+    // 六起: 进度离库长 20~267s) —— 库时长可信, 离结尾还远就不切歌, 重挂
+    // 续播; 连击三次网络真死就诚实暂停 (判定 handoff.js, node 直测)
+    if (isFakeEnded({ pos: audio.currentTime, duration: playbackDuration(),
+                      streak: fakeEndedStreak })) {
+      fakeEndedStreak += 1;
+      logPlayback("fake-ended", currentTrack ? `#${currentTrack.track_id} `
+        + `${Math.round(audio.currentTime)}/${Math.round(playbackDuration())}s 重挂` : "重挂");
+      unlockPlay().catch(() => updatePlayButtons());
+      return;
+    }
+    fakeEndedStreak = 0;   // 真 ended: 连击复位
     logPlayback("ended", currentTrack ? `#${currentTrack.track_id} 自然播完` : "自然播完");
     if (playQueue && playQueue.repeat === "one") {   // 单曲循环: 回开头重播
       audio.currentTime = 0;
