@@ -20,8 +20,9 @@
 // 会被它丢掉 —— 开机恢复现场挂得早, 点气泡出声时早过点了。挂键位抽成
 // rearmMediaSession, 起播事件 (play/playing) 里都重挂一遍 (幂等)。
 "use strict";
-/* global audioElement, currentTrack, pauseAudio, playbackDuration, playerNext,
-          playerPrevious, startAudio */
+/* global audioElement, currentTrack, logPlayback, pauseAudio,
+          playbackDuration, playerNext, playerPrevious, startAudio,
+          updatePlayButtons */
 /* exported rearmMediaSession, syncPositionState, updateMediaSession */
 
 // ------------------------------------------------------------ 锁屏/控制中心
@@ -106,10 +107,13 @@ function setMediaMetadata(artwork) {
 /** 锁屏/控制中心的进度快照: 暂停时速率报 0 (不然外推器以为还在播),
     位置钳在 [0, 时长] 里; 时长没就绪就不报 (浏览器会拒)。时长走
     playbackDuration (库时长, 1.8.74) —— iOS 流上 seek 后元素时长会翻脸,
-    信它锁屏进度也会提前见底。 */
+    信它锁屏进度也会提前见底。playbackState 顺手诚实上报 (1.8.150):
+    被 app 打断/暂停后不报, 媒体卡的按钮形态停在旧的 —— 报 paused 让
+    系统 UI 与真身一致 (play/pause/seeked/ratechange 四事件都过这里)。 */
 function syncPositionState() {
   if (!("mediaSession" in navigator) || !currentTrack) return;
   const audio = audioElement();
+  navigator.mediaSession.playbackState = audio.paused ? "paused" : "playing";
   const duration = playbackDuration();
   if (duration <= 0) return;
   try {
@@ -124,8 +128,20 @@ function syncPositionState() {
 function mediaSessionAction(action) {
   const audio = audioElement();
   switch (action) {
-    case "play": return () => startAudio().catch(() => {});
-    case "pause": return () => pauseAudio();   // 1.8.71 走统一入口 (好认出自发暂停)
+    case "play": return () => {
+      // 1.8.150 打点 + 失败不空吞 (1.8.84 修过「锁屏点播放没反应」但
+      // catch 还是吞着): 遥测里控制中心/锁屏按键来没来、成败如何全盲,
+      // 排障只能猜 —— 现在来一发打一发, 拒播态失败留档并诚实化界面
+      logPlayback("media-tap", "play");
+      startAudio().catch((error) => {
+        logPlayback("media-tap-failed", String(error && error.name || error));
+        updatePlayButtons();
+      });
+    };
+    case "pause": return () => {
+      logPlayback("media-tap", "pause");
+      pauseAudio();   // 1.8.71 走统一入口 (好认出自发暂停)
+    };
     case "previoustrack": return () => playerPrevious();
     case "nexttrack": return () => playerNext();
     default:                              // seekto: 锁屏进度条拖动

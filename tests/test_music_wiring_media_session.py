@@ -37,3 +37,28 @@ def test_music_18140_tesla_media_card_artwork():
     assert "reader.readAsDataURL(source);" in js
     assert "setMediaMetadata([localEntry, remoteEntry]);" in js
     assert "URL.createObjectURL" not in js     # blob: 址退役 (出进程取不动)
+
+
+def test_music_media_tap_observability_and_playback_state():
+    """1.8.150 修「控制中心播放按钮不好用」(用户实报 2026-12-22, 服务日志
+    实锤打断后按键零事件): ① play 键 handler 原先 catch(() => {}) 静默空
+    吞 —— 按键来没来、成败如何遥测全盲 (1.8.84 修过一版, 但 catch 还吞);
+    现在打 media-tap 一发, 拒播态失败留 media-tap-failed 档并诚实化按钮;
+    ② playbackState 原先从不上报 —— 被别的 app 打断/暂停后, 锁屏媒体卡
+    的按钮形态停在旧的; 现在 syncPositionState 顺手报 (play/pause/seeked/
+    ratechange 四事件都过这里, duration 未就绪的早退之前)。后台冻结期间
+    按键到不了页面是 iOS 平台墙 (action 不排队直接丢), 页内能修的是按键
+    可达时的可靠性 + 状态诚实 + 排障可见。"""
+    js = (MUSIC_STATIC / "js" / "music-player-media-session.js"
+          ).read_text(encoding="utf-8")
+    html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
+    # ① 按键打点 + 失败留档不空吞
+    assert 'logPlayback("media-tap", "play");' in js
+    assert 'logPlayback("media-tap-failed"' in js
+    assert "startAudio().catch(() => {});" not in js
+    assert "updatePlayButtons();\n      });" in js
+    # ② playbackState 诚实上报 (早退之前, duration 未就绪也报)
+    assert 'navigator.mediaSession.playbackState = audio.paused ? "paused" : "playing";' in js
+    assert js.index('navigator.mediaSession.playbackState') < js.index("if (duration <= 0) return;")
+    # 升号防中间态缓存 (media-session v9)
+    assert 'js/music-player-media-session.js?v=9"' in html

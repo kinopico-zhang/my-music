@@ -8,6 +8,15 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.150", date="2026-12-22", items=[
+    ChangelogItem(kind="修复", text="修了控制中心播放按钮的两处不对劲: 按"
+                                   "了没反应时以前一点痕迹都不留 (查不了"
+                                   "原因), 现在每次按都有记录、失败了也留"
+                                   "档案; 暂停或被打断后锁屏按钮形状以前"
+                                   "可能停在旧状态, 现在与实际一致 —— 后"
+                                   "台被系统冻结时按键到不了页面是系统限"
+                                   "制, 想立即恢复切回应用会自动接着播"),
+]),
     ChangelogVersion(version="1.8.149", date="2026-12-22", items=[
     ChangelogItem(kind="修复", text="修了开着别的 app 看视频, 回到听歌"
                                    "这边音乐不再自己接着放 —— 几秒内关掉"
