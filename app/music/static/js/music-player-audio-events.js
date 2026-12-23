@@ -1,9 +1,10 @@
-// music-player-audio-events — audio 元素事件 (出声计数/进度/播完切歌/兜底存档); 按钮事件在 music-player-events。
-// 1.8.70-86 会话被夺三面孔; 1.8.145+ 幽灵自愈 (heal)。1.8.147 看门狗
-// (1.8.159 升医生); 1.8.151 假 ended 闸 (handoff.js); 1.8.155 空窗垫
-// (gap-pad); 1.8.158 blob 重造 (reblob); 1.8.160 闸读 lastKnownTime。
+// music-player-audio-events — audio 元素事件 (出声计数/进度/切歌/存档)。
+// 1.8.70-86 会话被夺三面孔; 145+ 幽灵自愈; 147 看门狗 (159 升医生);
+// 151 假 ended 闸; 155 空窗垫; 158 blob 重造; 160 lastKnownTime;
+// 163 error 4 连击换元素 (住 heal)。
 "use strict";
 /* global $, audioElement, bindScrubber, enhanceSliderTouch, currentTrack,
+          resetErrorStreak,
           gapPadStart, gapPadStop, ghostHeal, healStarvedPause, isFakeEnded,
           highlightActiveLyric, logPlayback, maybeHandoffEarly,
           maybeHealGhostPlayback, reblobCurrentSource, notePlaybackFailed,
@@ -24,7 +25,7 @@ let lastKnownTime = 0;        // 最后推进到的位置: ended 时元素已被
 let fakeEndedStreak = 0;      // 本曲连续假 ended 次数 (1.8.151 重挂防死循环)
 
 function startAudio() {
-  // 1.8.86 幽灵探针: 自称在播但 TU 停更超 5 秒 = 裸 play() 假成功, 直接重挂。
+  // 1.8.86 幽灵探针: TU 停更超 5 秒 = 裸 play() 假成功, 直接重挂。
   if (playInterrupted ||
       (!audioElement().paused && Date.now() - lastTimeupdateAt > 5000)) {
     return unlockPlay();
@@ -72,8 +73,7 @@ function pauseAudio() {
   audio.pause();
 }
 
-/** pause 事件到了: 自发的销旗; 系统掐的记成打断 (1.8.71 解锁路), 只立旗
-    不自动恢复 (1.8.83 撤)。换源的补刀 pause 不算 (readyState 没到元数据)。 */
+/** pause 到了: 自发的销旗; 系统掐的记打断只立旗 (1.8.83 撤自动恢复)。 */
 function noteAudioPaused() {
   if (pauseByApp) {
     pauseByApp = false;
@@ -100,8 +100,9 @@ function bindPlayerAudioEvents(audio) {
   // timeupdate 每拍照旧过判定 (出声路的快驱动)。
 
   audio.addEventListener("playing", () => {
-    resetHangHealStreak();  // 1.8.159 真出声了: watchdog 医挂连击复位
-    fakeEndedStreak = 0;   // 假 ended 连击复位 (1.8.151 出声=网络活了)
+    resetHangHealStreak();  // 1.8.159 出声: watchdog 医挂连击复位
+    resetErrorStreak();     // 1.8.163 出声: error 4 连击复位
+    fakeEndedStreak = 0;   // 假 ended 连击复位 (1.8.151)
     rearmMediaSession();   // 1.8.70 iOS 认出声那刻的键位, 重挂 (幂等)
     if (lastInterruptAt) {   // 1.8.145 打断复活: 带上死了多久 (遥测闭环)
       logPlayback("resume", `死 ${Math.round((Date.now() - lastInterruptAt) / 60000)} 分钟`);
@@ -184,13 +185,8 @@ function bindPlayerAudioEvents(audio) {
 
   window.addEventListener("pagehide", savePlayerState);
 
-  // 滑杆命中区增强 (进度条轨道 7px 手指按不准, 外面垫 28px 拖拽面):
-  // 1.8.76 拆去 music-player-slider; 1.8.145 渲染/拖动块搬 slider 时误删
-  // enhanceSliderTouch (外观层跟着丢, 进度条退 iOS 原生 range), 补回。
-  // 1.8.148 垫底 + 包起来记档: 这两行依赖 slider.js 的全局, 手机缓存咬
-  // 住一份坏档 (生产实锤 2026-12-06: bindScrubber undefined → 断链炸在
-  // 事件绑定前头, 播放键不刷 + 连播死 + 开局存档恢复全没跑) —— 单点炸
-  // 不许断整条事件层, 进度条退原生拖不动, 播停/切歌/进度显示全活着。
+  // 滑杆增强: 单点炸不许断整条事件层 (1.8.148 生产实锤: 手机缓存咬住
+  // 坏 slider.js → 断链炸在事件绑定前, 播放键/连播/存档恢复全没跑)。
   try {
     enhanceSliderTouch($("#fp-scrub"));
     bindScrubber(audio);

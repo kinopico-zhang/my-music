@@ -70,7 +70,7 @@ def test_music_play_hang_watchdog_wiring():
         < html.index("js/music-player-heal.js") \
         < html.index("js/music-player-audio-events.js")
     assert 'js/music-player-play-watchdog.js?v=2"' in html
-    assert 'js/music-player-heal.js?v=6"' in html
+    assert 'js/music-player-heal.js?v=7"' in html
     # ③ 打点铺满: 播停键点按 (元素当时态进 detail) / 重挂 / 播完 / 元素错
     assert 'logPlayback("tap"' in queue_js
     assert 'logPlayback("unlock"' in audio_js
@@ -85,7 +85,7 @@ def test_music_play_hang_watchdog_wiring():
     # 早期错误安全: 显式 trackId=0/pos=-1 绕开 currentTrack (此时可能未定义)
     assert "logPlayback(kind, text.slice(0, 80), 0, -1);" in log_js
     # 本批升号 (内容变了, 缓存家法)
-    assert 'js/music-player-audio-events.js?v=31"' in html
+    assert 'js/music-player-audio-events.js?v=32"' in html
     assert 'js/music-playback-log.js?v=2"' in html
     assert 'js/music-player-boot.js?v=6"' in html
     assert 'js/music-player-persistence.js?v=8"' in html
@@ -165,7 +165,7 @@ def test_music_pending_retry_driven_by_slow_poll():
     assert "if (pendingNetworkRetry) retryAfterNetworkDrop();" in heal_js
     assert heal_js.index("maybeHealGhostPlayback();") \
         < heal_js.index("if (pendingNetworkRetry)")
-    assert 'js/music-player-heal.js?v=6"' in html
+    assert 'js/music-player-heal.js?v=7"' in html
 
 
 def test_music_boot_log_carries_dual_version():
@@ -200,8 +200,8 @@ def test_music_pad_stop_trusts_real_playback():
         < audio_js.index("lastTimeupdateAt = Date.now();")
     # heal 被拒补垫
     assert 'gapPadStart("被拒补垫");' in heal_js
-    assert 'js/music-player-audio-events.js?v=31"' in html
-    assert 'js/music-player-heal.js?v=6"' in html
+    assert 'js/music-player-audio-events.js?v=32"' in html
+    assert 'js/music-player-heal.js?v=7"' in html
 
 
 def test_music_unlock_reblobs_and_thaw_resumes_ghost():
@@ -232,9 +232,9 @@ def test_music_unlock_reblobs_and_thaw_resumes_ghost():
     # 域搬家: 兜底/重试住 heal (sources 头注前不再出现)
     assert "retryAfterNetworkDrop" not in sources_js.split("1.8.158")[0]
     html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
-    assert 'js/music-player-audio-events.js?v=31"' in html
+    assert 'js/music-player-audio-events.js?v=32"' in html
     assert 'js/music-player-sources.js?v=11"' in html
-    assert 'js/music-player-heal.js?v=6"' in html
+    assert 'js/music-player-heal.js?v=7"' in html
     assert 'js/music-player-thaw.js?v=3"' in html
 
 
@@ -259,4 +259,28 @@ def test_music_rebuild_on_typeerror():
     assert "rebuildAudioElement();" in heal_js
     assert "startAudio().catch(() => updatePlayButtons());" in heal_js
     assert 'js/music-player-sources.js?v=11"' in html
-    assert 'js/music-player-heal.js?v=6"' in html
+    assert 'js/music-player-heal.js?v=7"' in html
+
+
+def test_music_queue_depth_prefetch():
+    """1.8.163 用户方案落地: 「整个播放列表当一条超大音频」—— 深度预取
+    未来 60 秒全本地 (当前曲剩余 + 后续整曲累计 ≥ 地平线); 下一首仍进
+    prefetched 单槽秒切, 更远的落自动缓存; 当前曲走流也边播边存 (用户
+    口径「点击播放就边缓存边播放」)。切歌永远本地字节, 流建立/换源空窗
+    /慢窗接力全没有发生的条件。附带: error 4 连击 (半坏元素, 5005 案
+    四轮全炸) 直接换新元素。"""
+    prefetch_js = (MUSIC_STATIC / "js" / "music-player-prefetch.js"
+                   ).read_text(encoding="utf-8")
+    heal_js = (MUSIC_STATIC / "js" / "music-player-heal.js"
+               ).read_text(encoding="utf-8")
+    html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
+    assert "const PREFETCH_HORIZON_S = 60;" in prefetch_js
+    assert "for (let i = 1; i < upcoming.length && horizon < PREFETCH_HORIZON_S;" \
+        in prefetch_js
+    assert "function prefetchDeepIntoCache(track)" in prefetch_js
+    assert "function stashCurrentIfStreaming()" in prefetch_js
+    # error 4 连击换件 (heal)
+    assert "audioElement().error && audioElement().error.code === 4" in heal_js
+    assert 'logPlayback("rebuild", "error 4 连击换新元素");' in heal_js
+    import re as _re
+    assert _re.search(r"player-prefetch\.js\?v=\d+", html)
