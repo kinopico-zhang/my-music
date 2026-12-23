@@ -85,7 +85,7 @@ def test_music_play_hang_watchdog_wiring():
     # 早期错误安全: 显式 trackId=0/pos=-1 绕开 currentTrack (此时可能未定义)
     assert "logPlayback(kind, text.slice(0, 80), 0, -1);" in log_js
     # 本批升号 (内容变了, 缓存家法)
-    assert 'js/music-player-audio-events.js?v=30"' in html
+    assert 'js/music-player-audio-events.js?v=31"' in html
     assert 'js/music-playback-log.js?v=2"' in html
     assert 'js/music-player-boot.js?v=6"' in html
     assert 'js/music-player-persistence.js?v=8"' in html
@@ -200,7 +200,7 @@ def test_music_pad_stop_trusts_real_playback():
         < audio_js.index("lastTimeupdateAt = Date.now();")
     # heal 被拒补垫
     assert 'gapPadStart("被拒补垫");' in heal_js
-    assert 'js/music-player-audio-events.js?v=30"' in html
+    assert 'js/music-player-audio-events.js?v=31"' in html
     assert 'js/music-player-heal.js?v=5"' in html
 
 
@@ -232,7 +232,7 @@ def test_music_unlock_reblobs_and_thaw_resumes_ghost():
     # 域搬家: 兜底/重试住 heal (sources 头注前不再出现)
     assert "retryAfterNetworkDrop" not in sources_js.split("1.8.158")[0]
     html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
-    assert 'js/music-player-audio-events.js?v=30"' in html
+    assert 'js/music-player-audio-events.js?v=31"' in html
     assert 'js/music-player-sources.js?v=10"' in html
     assert 'js/music-player-heal.js?v=5"' in html
     assert 'js/music-player-thaw.js?v=3"' in html

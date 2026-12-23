@@ -9,6 +9,14 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.160", date="2026-12-23", items=[
+    ChangelogItem(kind="修复", text="修了歌没放完就跳下一首: 换歌定时器"
+                                   "信了会撒谎的时长 (系统报的比实际短一"
+                                   "大截, 以为快放完了提前切) —— 现在只信"
+                                   "曲库里这首的真实时长; 播完判定也改读"
+                                   "最后一刻的实际进度, 不再被换歌瞬间清"
+                                   "零的读数骗到"),
+]),
     ChangelogVersion(version="1.8.159", date="2026-12-23", items=[
     ChangelogItem(kind="修复", text="修了换歌后整张专辑播不下去: 新歌启"
                                    "动请求会卡死不动 (假播放状态还会骗过"

@@ -1,9 +1,7 @@
 // music-player-audio-events — audio 元素事件 (出声计数/进度/播完切歌/兜底存档); 按钮事件在 music-player-events。
-// 1.8.70 起播重挂键位; 1.8.71 起播/暂停统一入口; 1.8.84-86 会话被夺
-// 三面孔; 1.8.145 幽灵自愈 (判定/驱动住 heal)。1.8.147 (play 挂起案):
-// 看门狗 + 慢轮询 + 全事件打点。1.8.151 假 ended 闸 (handoff.js);
-// 1.8.155 空窗静音垫 (gap-pad); 1.8.158 unlockPlay 的 blob 重造
-// (reblob, 判住 sources): iOS 上 blob 经 load() 会打残。
+// 1.8.70-86 会话被夺三面孔; 1.8.145+ 幽灵自愈 (heal)。1.8.147 看门狗
+// (1.8.159 升医生); 1.8.151 假 ended 闸 (handoff.js); 1.8.155 空窗垫
+// (gap-pad); 1.8.158 blob 重造 (reblob); 1.8.160 闸读 lastKnownTime。
 "use strict";
 /* global $, audioElement, bindScrubber, enhanceSliderTouch, currentTrack,
           gapPadStart, gapPadStop, ghostHeal, healStarvedPause, isFakeEnded,
@@ -22,6 +20,7 @@ let pauseByApp = false;       // 我们自己掐的 pause (按钮/锁屏/换源)
 let playInterrupted = false;  // 系统掐的暂停 (别的 App 抢声音): 下次起播先同源重挂解锁
 let lastTimeupdateAt = 0;     // 元素最近一次报 timeupdate 的时刻 (幽灵播放探针, 会话被夺/页面冻结后停更)
 let lastInterruptAt = 0;      // 打断认出的时刻 (1.8.145 遥测: 复活时带上死了多久)
+let lastKnownTime = 0;        // 最后推进到的位置: ended 时元素已被复位, 闸读它才准
 let fakeEndedStreak = 0;      // 本曲连续假 ended 次数 (1.8.151 重挂防死循环)
 
 function startAudio() {
@@ -135,6 +134,7 @@ function bindPlayerAudioEvents(audio) {
   audio.addEventListener("timeupdate", () => {
     if (audio.currentTime > 0.05) gapPadStop();   // 1.8.157 真出声才撤垫
     lastTimeupdateAt = Date.now();   // 幽灵播放探针 (1.8.85): 还在出声推进
+    lastKnownTime = audio.currentTime;
     maybeHealGhostPlayback();        // 1.8.145 幽灵自愈: 后台导航打断的断播就地医
     savePlayerStateThrottled();      // 1.8.144 出声就存档 (后台定时器冻结也丢不了)
     maybeHandoffEarly();             // 后台连播提前接力 (1.8.100): 趁还响着切
@@ -157,7 +157,7 @@ function bindPlayerAudioEvents(audio) {
     // 假 ended 闸 (1.8.151): 流连接被杀后 iOS 把「缓冲播尽」当播完 (日志
     // 六起: 进度离库长 20~267s) —— 库时长可信, 离结尾还远就不切歌, 重挂
     // 续播; 连击三次网络真死就诚实暂停 (判定 handoff.js, node 直测)
-    if (isFakeEnded({ pos: audio.currentTime, duration: playbackDuration(),
+    if (isFakeEnded({ pos: lastKnownTime, duration: playbackDuration(),
                       streak: fakeEndedStreak })) {
       fakeEndedStreak += 1;
       logPlayback("fake-ended", currentTrack ? `#${currentTrack.track_id} `

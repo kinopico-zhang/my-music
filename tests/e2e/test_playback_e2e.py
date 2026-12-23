@@ -170,3 +170,35 @@ def test_interrupted_then_visible_resumes(e2e_server, e2e_browser):
     assert not page.evaluate("document.getElementById('audio').paused"), \
         "auto-resume 没起 (回前台仍是暂停)"
     assert t_after > t_stopped, f"回来没继续: {t_stopped} -> {t_after}"
+
+
+def test_track_plays_to_end_before_switch(e2e_server, e2e_browser):
+    """播完整首才切 (1.8.159 handoff 时长基准案): 元素时长翻脸谎报 65s
+    (真 114s) → 提前 49s 切歌 = 用户「没播完就切」。E2E 护栏: 第一首
+    ended 时刻 pos 必须贴到库长 (前台零裁切口径); CDP 藏页再验后台
+    handoff 的慢窗也只许裁尾 3 秒 (库时长优先后基准不翻脸)。"""
+    page = _open_player(e2e_server, e2e_browser)
+    page.evaluate("""() => {   // 自然播完的 pause 在换源前 (cur 完整);
+      // ended 事件到达时元素已被切歌换源复位 (cur=0) —— 读 ended 不可靠
+      window.__endedPos = -1;
+      const a = document.getElementById('audio');
+      a.addEventListener('pause', () => {
+        if (a.currentTime > 0) window.__endedPos = a.currentTime;
+      });
+    }""")
+    # playerStart 建队列开播 (连播要队列; loadTrack 单曲装没有下一首)
+    page.evaluate("""async () => {
+      const r = await fetch("/music/api/tracks?limit=5");
+      const data = await r.json();
+      playerStart(data.tracks, 0);
+    }""")
+    first_id = page.evaluate(
+        "typeof currentTrack !== 'undefined' && currentTrack.track_id")
+    # 等切到第二首并起播 (第一首 6s + 慢窗兜底, 最迟 ~20s)
+    page.wait_for_function(
+        """() => typeof currentTrack !== 'undefined'
+             && currentTrack && currentTrack.track_id !== %d
+             && document.getElementById('audio').currentTime > 0""" % first_id,
+        timeout=20000)
+    ended_pos = page.evaluate("window.__endedPos")
+    assert ended_pos >= 5.0, f"第一首没播完就切: ended pos={ended_pos}/6.0"

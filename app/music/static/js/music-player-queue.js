@@ -1,15 +1,13 @@
-// music-player-queue — My Music 队列驱动: 开播/暂停/上下曲/跳过不可播, loadTrack 换源。
-// 拆自 music-player.js (结构化重构: 按 music.html 里的顺序加载, 跨模块引用走全局;
-// 1.8.59 下一曲预取拆去 music-player-prefetch)。
-// 1.8.66 切歌不改播放状态; 1.8.68 修播放键误报「被浏览器拦」; 1.8.71 起播/暂停搬去 audio-events;
-// 1.8.76 音频源解析与失败兜底拆去 music-player-sources, loadTrack 源同步落定
-// (锁屏/后台连播主刀: ended 到下一曲 play() 之间不再隔着异步读缓存)。
+// music-player-queue — 队列驱动: 开播/暂停/上下曲/跳过不可播, loadTrack 换源。
+// 1.8.66 切歌不改播放状态; 1.8.76 源解析拆去 sources, loadTrack 源同步
+// 落定 (连播主刀); 1.8.159 handoff 时长基准库优先 (元素时长翻脸案)。
 "use strict";
-/* global gapPadStart, nextUpcomingTrack, prefetched, trackLocalCached, audioElement, createPlayQueue,
-          currentTrack: writable, directStreamURL, discardNetworkRetry,
-          discardPrefetch, heroSnapHold, loadLyrics, lyricsActiveIndex: writable,
-          lyricsCache, lyricsViewOpen, logPlayback, noteAudioSourceChanged, pauseAudio,
-          playQueue: writable, playbackDuration, playRecorded: writable,
+/* global gapPadStart, nextUpcomingTrack, prefetched, trackLocalCached,
+          audioElement, createPlayQueue, currentTrack: writable,
+          directStreamURL, discardNetworkRetry, discardPrefetch, heroSnapHold,
+          loadLyrics, lyricsActiveIndex: writable, lyricsCache, lyricsViewOpen,
+          logPlayback, noteAudioSourceChanged, pauseAudio, playQueue: writable,
+          playbackDuration, playRecorded: writable,
           playerUpgradeDownloadedSource, playingObjectURL: writable,
           prefetchLyrics, prefetchNextTrack, prefetched: writable,
           queueAdvance, queueCurrent, queueGoBack, queueShuffleAll,
@@ -155,20 +153,20 @@ function playerCurrentTrackId() {
   return currentTrack ? currentTrack.track_id : 0;
 }
 
-/** 后台连播提前接力 (1.8.100): timeupdate 每拍问一嘴 (裁决在 handoff.js,
-    纯逻辑 node 直测) —— 还剩零点几秒、页面在后台、没在拖进度条, 就趁
-    声音还在响先把下一曲切了。iOS 在「上一曲停了、下一曲还没出声」的
-    空窗里能把整页挂起 (1.8.76 把 ended→play() 做成同步也躲不开: 出声
-    在 WebKit 内部异步落地, 偶发先被冻住 = 实报「第二首没声音, 进度条
-    还在走」, 锁屏进度其实是浏览器自估的); 会话活着时换源即接上 (与
-    补刀换 blob 同一机理), 空窗根本不出现。前台不切 (自然播完零裁切),
-    ended 路永远保底 (元素/库时长都不准没触发就走老路)。 */
+/** 后台连播提前接力 (1.8.100, 裁决住 handoff.js node 直测): 趁声音
+    还在响把下一曲切了 —— iOS 在「上一曲停、下一曲没出声」的空窗里能
+    把整页挂起, 会话活着时换源即接上。前台不切 (零裁切), ended 保底。 */
 let handoffSpent = false;   // 本曲末尾的接力已用过 (剩余回 1 秒上自动复位)
 
 function maybeHandoffEarly() {
   const audio = audioElement();
-  const duration = isFinite(audio.duration) && audio.duration > 0
-    ? audio.duration : playbackDuration();   // 元素时长优先 (它知道自己何时完)
+  // 1.8.159 时长基准反转: 库时长优先 —— 死亡报告 16:10 案实锤元素时长
+  // 翻脸偏短 (114s 的曲读到 65s → handoff 提前 49s 切歌 = 用户「没播完
+  // 就切」); 元素时长只在库里没有时兜底 (与假 ended 闸同一铁律)
+  const library = playbackDuration();
+  const duration = (isFinite(library) && library > 0)
+    ? library
+    : (isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0)
   const next = nextUpcomingTrack();   // 1.8.155 下一首就绪度: 提前量自适应
   const verdict = shouldHandoffEarly({
     hidden: document.hidden,

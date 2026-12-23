@@ -135,9 +135,9 @@ def test_death_report_client_wiring():
     assert 'logPlayback("recover"' in heal_js
     assert 'logPlayback("network-retry"' in heal_js
     # 升号: death-report v1 / thaw v2 / queue v7 / sources v9 / gap-pad v2
-    assert 'js/music-player-death-report.js?v=1"' in html
+    assert 'js/music-player-death-report.js?v=2"' in html
     assert 'js/music-player-thaw.js?v=3"' in html
-    assert 'js/player-queue.js?v=7"' in html
+    assert 'js/player-queue.js?v=8"' in html
     assert 'js/music-player-sources.js?v=10"' in html
     assert 'js/music-player-gap-pad.js?v=2"' in html
     assert len(re.findall(r'<script src=', html)) >= 80
