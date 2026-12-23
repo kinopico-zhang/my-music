@@ -10,6 +10,14 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.167", date="2026-12-23", items=[
+    ChangelogItem(kind="修复", text="修了重写后「连播放键都点不动」: 系统"
+                                   "缓存咬着旧版组件跟新版混跑, 旧代码调"
+                                   "已拆掉的抢救机器当场报错、把按钮链炸"
+                                   "断 —— 给全部退役组件挂上空转垫, 混跑"
+                                   "也不炸; 端到端补上「开机恢复 + 真点播"
+                                   "放键」场景, 这条链以后进门禁"),
+]),
     ChangelogVersion(version="1.8.166", date="2026-12-23", items=[
     ChangelogItem(kind="改进", text="按你的思路把播放核心整个重写了: 播放"
                                    "列表就是一条大音频 —— 提前把接下来要播"

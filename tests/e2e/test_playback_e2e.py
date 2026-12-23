@@ -226,3 +226,33 @@ def test_survives_script_load_failure(e2e_server, e2e_browser):
     time.sleep(2)
     t2 = _current_time(page)
     assert t2 > t1 > 0, f"script 失败后播放死了: t1={t1} t2={t2} err={errors[:3]}"
+
+
+def test_boot_restore_then_tap_plays(e2e_server, e2e_browser):
+    """1.8.166 用户实报「甚至不能点击播放」: boot 恢复路径 (用户手机
+    js-error 实锤 Can't find variable: discardNetworkRetry 三连炸) —
+    E2E 此前只测 evaluate 直调, 没盖「存档恢复 + 按钮点击」的 UI 全链。
+    场景: 播一首存档 → reload → boot 恢复 → 点播放按钮 → 真出声。"""
+    ctx = e2e_browser.new_context()
+    ctx.add_cookies([{"name": "auth", "value": e2e_server["token"],
+                      "url": e2e_server["base"]}])
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)[:100]))
+    page.goto(e2e_server["base"] + "/music/", wait_until="domcontentloaded")
+    page.wait_for_function("typeof playerStart === 'function'", timeout=15000)
+    page.evaluate("""async () => {
+      const r = await fetch("/music/api/tracks?limit=5");
+      playerStart((await r.json()).tracks, 0);
+    }""")
+    time.sleep(2.0)                    # 起播出声 (存档写入)
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_function("typeof playerStart === 'function'", timeout=15000)
+    time.sleep(1.5)                    # boot 恢复现场 (playerRestore)
+    assert not errors, f"boot 恢复炸了: {errors[:3]}"
+    # 点播放按钮 (真 UI 点击, 不是 evaluate)
+    page.evaluate("typeof currentTrack !== 'undefined' && currentTrack.track_id")
+    page.click("#dock-play, .fp-play, #mini-play, button[aria-label*='播放'],"
+               " #fp-actions button", timeout=5000, force=True)
+    time.sleep(2.5)
+    assert _current_time(page) > 0.3, "点了播放没出声"

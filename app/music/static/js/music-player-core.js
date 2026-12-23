@@ -22,6 +22,19 @@
 let playInterrupted = false;  // 被系统掐过: 下次起播先重挂
 let pauseByApp = false;       // 我们自己掐的 pause (认系统打断用)
 
+// 1.8.166 兼容垫: iOS 可能咬着旧缓存的 script (机器退役后函数不存在,
+// 旧代码调用炸 Can't find variable 断按钮 —— 用户「甚至不能点击播放」
+// 实锤)。退役名单全部 no-op 兜底, 旧缓存跑在新页面不炸。
+for (const legacy of [
+  "discardNetworkRetry", "retryAfterNetworkDrop", "armNetworkRetry",
+  "maybeHealGhostPlayback", "gapPadStart", "gapPadStop", "gapPadInfo",
+  "maybeHandoffEarly", "isFakeEnded", "isStarvedPause", "healStarvedPause",
+  "resetHangHealStreak", "resetErrorStreak", "rebuildAudioElement",
+  "safeCall", "shouldHandoffEarly", "createGhostHealDetector",
+]) {
+  if (typeof window[legacy] === "undefined") window[legacy] = () => undefined;
+}
+
 let retryTimer = 0;         // 出错后的那一次 3 秒重试
 let retried = false;        // 本曲试过了 (出声复位; 一曲只自救一次)
 
