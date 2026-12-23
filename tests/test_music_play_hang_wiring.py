@@ -83,7 +83,7 @@ def test_music_play_hang_watchdog_wiring():
     # 早期错误安全: 显式 trackId=0/pos=-1 绕开 currentTrack (此时可能未定义)
     assert "logPlayback(kind, text.slice(0, 80), 0, -1);" in log_js
     # 本批升号 (内容变了, 缓存家法)
-    assert 'js/music-player-audio-events.js?v=26"' in html
+    assert 'js/music-player-audio-events.js?v=27"' in html
     assert 'js/music-playback-log.js?v=2"' in html
     assert 'js/music-player-boot.js?v=6"' in html
     assert 'js/music-player-persistence.js?v=8"' in html
@@ -133,7 +133,7 @@ def test_music_network_retry_runs_in_background():
     # 快慢两档 + 出声清零
     assert "networkRetryAttempts === 0 ? 3000 : 15000" in sources_js
     assert "networkRetryAttempts = 0;      // 1.8.153 出声了" in sources_js
-    assert 'js/music-player-sources.js?v=7"' in html
+    assert 'js/music-player-sources.js?v=8"' in html
 
 
 def test_music_boot_log_carries_player_version():

@@ -3,17 +3,17 @@
 // 1.8.70 起播重挂锁屏键位; 1.8.71 统一起播/暂停入口; 1.8.78 打断自动
 // 续播, 1.8.83 撤 (抢别的 app 声音)。
 // 1.8.84-86 会话被夺三副面孔都修; 1.8.124 出声计数走补报队列, 离线不缺账。
-// 1.8.145 幽灵自愈挪进出声路本体 (判定/驱动住 music-player-heal): 后台
-// 会话被夺进度冻结, timeupdate 每拍过判定, 冻结超 10 秒重挂 (退避封顶);
-// 打断全生命周期打点走 music-playback-log (interrupt/ghost-heal/heal-ok/
-// resume)。1.8.147 (play() 挂起全静默案): 看门狗 (music-player-play-
-// watchdog) + 慢轮询第二驱动 (music-player-heal) + 全事件打点。
+// 1.8.145 幽灵自愈挪进出声路本体 (判定/驱动住 music-player-heal); 打断
+// 打点走 music-playback-log。1.8.147 (play() 挂起全静默案): 看门狗
+// (music-player-play-watchdog) + 慢轮询第二驱动 + 全事件打点。
+// 1.8.155 空窗静音垫 (gap-pad): unlockPlay/接力/error 起垫, playing 撤。
 // 1.8.151 假 ended 闸: 流断被 Safari 误报播完, 库时长判真假, 假的
 // 不切歌同源重挂 (判定住 handoff.js, 1.8.149 回前台钩子住 thaw.js)。
 "use strict";
 /* global $, audioElement, bindScrubber, enhanceSliderTouch, currentTrack,
-          ghostHeal, healStarvedPause, highlightActiveLyric, isFakeEnded, logPlayback,
-          maybeHandoffEarly, maybeHealGhostPlayback, notePlaybackFailed,
+          gapPadStart, gapPadStop, ghostHeal, healStarvedPause, isFakeEnded,
+          highlightActiveLyric, logPlayback, maybeHandoffEarly, maybeHealGhostPlayback,
+          notePlaybackFailed,
           notePlaybackSucceeded, playbackDuration, playWithWatchdog,
           renderTimes, playQueue, playRecorded: writable, playerNext,
           rearmMediaSession, reportPlay, savePlayerState, savePlayerStateThrottled,
@@ -46,10 +46,10 @@ function startAudio() {
   });
 }
 
-/** 打断解锁 (1.8.71 机制本体): 被打断后 iOS 把 audio 掐进「拒播」态, 直接
-    play() 要么被拒要么挂着不出声 —— 同源 load() 重挂才肯走。进度放回要过
-    闸: 位置在当前源时长内 (时长要在 load() 前读, load 一跑就归零)。 */
+/** 打断解锁 (1.8.71): 被打断后 iOS 把 audio 掐进「拒播」态, 裸 play() 被
+    拒或挂起 —— 同源 load() 重挂才肯走; 进度放回要过闸 (load 前读时长)。 */
 function unlockPlay() {
+  gapPadStart("重挂空窗");   // 1.8.155 load 空窗垫 (被拒不退步)
   const audio = audioElement();
   const at = audio.currentTime;
   const resumable = at > 0 && isFinite(audio.duration) && at < audio.duration - 1;
@@ -91,8 +91,7 @@ function noteAudioPaused() {
   healStarvedPause();   // 1.8.152 饿死型 (缓冲耗尽): 立即重挂抢跑冻结窗口
 }
 
-/** 换了音频源 (loadTrack 换曲/缓存直读升级): 打断解锁态作废, 不然
-    startAudio 会把刚挂好的源再白重挂一次。 */
+/** 换源了 (换曲/缓存直读升级): 打断解锁态作废, 免得 startAudio 白重挂。 */
 function noteAudioSourceChanged() {
   playInterrupted = false;
   ghostHeal.reset();   // 1.8.145 幽灵判定随换源归零 (不跨曲携带)
@@ -103,7 +102,8 @@ function bindPlayerAudioEvents(audio) {
   // timeupdate 每拍照旧过判定 (出声路的快驱动)。
 
   audio.addEventListener("playing", () => {
-    fakeEndedStreak = 0;   // 1.8.151 出声了 = 网络活了, 假 ended 连击复位
+    gapPadStop();          // 1.8.155 新声真起了, 撤垫
+    fakeEndedStreak = 0;   // 假 ended 连击复位 (1.8.151 出声=网络活了)
     rearmMediaSession();   // 1.8.70 iOS 认出声那刻的键位, 重挂 (幂等)
     if (lastInterruptAt) {   // 1.8.145 打断复活: 带上死了多久 (遥测闭环)
       logPlayback("resume", `死 ${Math.round((Date.now() - lastInterruptAt) / 60000)} 分钟`);

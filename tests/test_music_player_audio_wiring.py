@@ -181,7 +181,7 @@ def test_music_background_handoff_wiring():
         encoding="utf-8")
     # 裁决本体 (纯逻辑): 窗口 0.45s / 复位线 1s, 状态机一处收口
     assert "const HANDOFF_WINDOW_S = 0.45;" in handoff_js
-    assert "const HANDOFF_RESET_S = 1;" in handoff_js
+    assert "const HANDOFF_RESET_MARGIN_S = 0.5;" in handoff_js
     assert "function shouldHandoffEarly" in handoff_js
     assert "module.exports" in handoff_js
     # 驱动: 元素时长优先 (它知道自己何时完), 库时长兜底; 还在响 = 强续
@@ -189,7 +189,9 @@ def test_music_background_handoff_wiring():
     assert "isFinite(audio.duration) && audio.duration > 0" in queue_js
     assert "hidden: document.hidden," in queue_js
     assert "repeatOne: !!(playQueue && playQueue.repeat === \"one\")" in queue_js
-    assert "if (verdict.handoff) playerNext(true);" in queue_js
+    # 1.8.155 接力前起空窗静音垫 (gap-pad) 再切, 单行直切改块切
+    assert 'if (verdict.handoff) {' in queue_js
+    assert 'gapPadStart("接力空窗");' in queue_js
     # 接线: timeupdate 每拍问一嘴 (停更 = 页面冻结, 问不着, ended 保底)
     assert "maybeHandoffEarly();" in audio_js
     # 门禁收编: tsc 类型检查 + c8 覆盖率都认这个纯模块

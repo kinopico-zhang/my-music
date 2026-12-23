@@ -5,7 +5,7 @@
 // 1.8.76 音频源解析与失败兜底拆去 music-player-sources, loadTrack 源同步落定
 // (锁屏/后台连播主刀: ended 到下一曲 play() 之间不再隔着异步读缓存)。
 "use strict";
-/* global audioElement, createPlayQueue,
+/* global gapPadStart, nextUpcomingTrack, prefetched, trackLocalCached, audioElement, createPlayQueue,
           currentTrack: writable, directStreamURL, discardNetworkRetry,
           discardPrefetch, heroSnapHold, loadLyrics, lyricsActiveIndex: writable,
           lyricsCache, lyricsViewOpen, logPlayback, noteAudioSourceChanged, pauseAudio,
@@ -167,15 +167,21 @@ function maybeHandoffEarly() {
   const audio = audioElement();
   const duration = isFinite(audio.duration) && audio.duration > 0
     ? audio.duration : playbackDuration();   // 元素时长优先 (它知道自己何时完)
+  const next = nextUpcomingTrack();   // 1.8.155 下一首就绪度: 提前量自适应
   const verdict = shouldHandoffEarly({
     hidden: document.hidden,
     scrubbing,
     repeatOne: !!(playQueue && playQueue.repeat === "one"),
     remaining: duration - audio.currentTime,
     spent: handoffSpent,
+    nextReady: !!next && (trackLocalCached(next.track_id)
+                          || (prefetched && prefetched.trackId === next.track_id)),
   });
   handoffSpent = verdict.spent;
-  if (verdict.handoff) playerNext(true);   // 还在响 = 强续 (loadTrack 原状态带走)
+  if (verdict.handoff) {
+    gapPadStart("接力空窗");   // 1.8.155 趁还响着起垫: 换源空窗垫住会话
+    playerNext(true);   // 还在响 = 强续 (loadTrack 原状态带走)
+  }
 }
 
 /** 全屏页 ⋯ / ♥ 按钮要的当前曲目 (含恢复现场那首)。 */

@@ -7,10 +7,15 @@
 // 空窗根本不出现。前台不切 (自然播完零裁切), ended 路永远保底。
 "use strict";
 
-/** 提前量: 剩余降到这以内 (且 >0) 就动手, 歌尾至多裁掉这一段。 */
+/** 提前量 (下一首本地字节已就绪): 秒切, 歌尾至多裁掉这一段。 */
 const HANDOFF_WINDOW_S = 0.45;
-/** 剩余回到这之上 = 新曲时间轴, 接力资格复位 (末尾可再次触发)。 */
-const HANDOFF_RESET_S = 1;
+/** 提前量 (下一首还没就绪, 得现场走网络): 外网蜂窝流建立要 1~3 秒,
+    0.45 秒窗切过去 play 落在空窗里被拒 → 冻死 (2026-12-23 三连案:
+    短曲播完时预取还没拉完)。放大到 3 秒给流建立留时间 —— 后台宁裁
+    尾不冻死 (前台不切, 自然播完零裁切规矩不破)。 */
+const HANDOFF_SLOW_WINDOW_S = 3;
+/** 复位余量: 复位线 = 提前窗 + 这数, 窗外才算新曲时间轴 (资格复位)。 */
+const HANDOFF_RESET_MARGIN_S = 0.5;
 /** 假 ended 容差: 结束时进度离库时长不到这数 = 真播完。 */
 const FAKE_END_TOLERANCE_S = 5;
 /** 短曲不判假 ended: iOS 常把短曲提前几秒收尾, 属正常 (20s 曲收在 14s)。 */
@@ -68,20 +73,25 @@ function isStarvedPause(state) {
  *   spent = 这拍之后接力资格的最新值 (剩余回到 1 秒之上复位)。
  */
 function shouldHandoffEarly(state) {
-  if (state.remaining > HANDOFF_RESET_S) {
+  // 1.8.155 窗自适应: 下一首本地就绪 (预取 blob/缓存) 秒切; 没就绪
+  // (短曲窗口不够蜂窝拉完整曲, 得现场建流) 提前 3 秒切给网络留时间;
+  // 复位线跟窗走 (旧固定 1 秒 < 慢窗 3 秒, 慢窗永远够不着 —— node 测试逮住)
+  const window = state.nextReady ? HANDOFF_WINDOW_S : HANDOFF_SLOW_WINDOW_S;
+  if (state.remaining > window + HANDOFF_RESET_MARGIN_S) {
     return { handoff: false, spent: false };   // 新曲时间轴: 资格复位
   }
   if (state.spent || !state.hidden || state.scrubbing || state.repeatOne) {
     return { handoff: false, spent: state.spent };
   }
-  if (!(state.remaining > 0) || state.remaining > HANDOFF_WINDOW_S) {
+  if (!(state.remaining > 0) || state.remaining > window) {
     return { handoff: false, spent: state.spent };   // ≤0 交给 ended 保底
   }
   return { handoff: true, spent: true };
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { HANDOFF_WINDOW_S, HANDOFF_RESET_S, shouldHandoffEarly,
+  module.exports = { HANDOFF_WINDOW_S, HANDOFF_SLOW_WINDOW_S,
+                     HANDOFF_RESET_MARGIN_S, shouldHandoffEarly,
                      isFakeEnded, FAKE_END_TOLERANCE_S,
                      FAKE_END_MIN_TRACK_S, FAKE_END_MAX_STREAK,
                      isStarvedPause, STARVED_TOLERANCE_S };

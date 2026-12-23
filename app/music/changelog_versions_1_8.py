@@ -8,6 +8,15 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.155", date="2026-12-23", items=[
+    ChangelogItem(kind="修复", text="后台连播「换歌就停」的根治双保险: "
+                                   "歌快放完时如果下一首还没缓存好 (短歌"
+                                   "来不及在蜂窝网下拉完), 提前 3 秒就切"
+                                   "过去边下边播, 不再卡在换歌那一拍; 若"
+                                   "仍出现半秒空档, 立刻垫一段完全听不见"
+                                   "的静音占住声音通道, 应用不再被系统误"
+                                   "判停播而冻结, 新声一出来静音自动撤"),
+]),
     ChangelogVersion(version="1.8.154", date="2026-12-23", items=[
     ChangelogItem(kind="修复", text="继续修后台放着放着就停: 换歌那一拍"
                                    "如果系统没接住新歌, 此前的自动重试排"

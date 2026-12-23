@@ -9,15 +9,15 @@ import { fileURLToPath } from "node:url";
 const require = createRequire(import.meta.url);
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)),
                       "../../app/music/static/js");
-const { HANDOFF_WINDOW_S, HANDOFF_RESET_S, shouldHandoffEarly } =
+const { HANDOFF_WINDOW_S, HANDOFF_RESET_MARGIN_S, shouldHandoffEarly } =
   require(path.join(dir, "handoff.js"));
 
 const BASE = { hidden: true, scrubbing: false, repeatOne: false,
-               remaining: 0.3, spent: false };
+               remaining: 0.3, spent: false, nextReady: true };
 
-test("窗口常量: 提前量零点几秒, 复位线 1 秒", () => {
+test("窗口常量: 提前量零点几秒, 复位余量 0.5 (复位线跟窗走)", () => {
   assert.equal(HANDOFF_WINDOW_S, 0.45);
-  assert.equal(HANDOFF_RESET_S, 1);
+  assert.equal(HANDOFF_RESET_MARGIN_S, 0.5);
 });
 
 test("后台 + 还剩零点几秒 + 没拖进度条 → 接力, 资格记一次", () => {
@@ -47,7 +47,7 @@ test("本曲末尾已接力过 → 连拍不再动手 (防 timeupdate 密集触�
   assert.deepEqual(v, { handoff: false, spent: true });
 });
 
-test("窗口边界: 0.45 内动手, 出窗不动, ≤0 交给 ended 保底", () => {
+test("窗口边界 (就绪): 0.45 内动手, 出窗不动, ≤0 交给 ended 保底", () => {
   assert.equal(
     shouldHandoffEarly({ ...BASE, remaining: HANDOFF_WINDOW_S }).handoff, true);
   assert.equal(
@@ -85,4 +85,35 @@ test("短曲 (<60s) 不判: iOS 常把短曲提前几秒收尾, 属正常", () =
 test("连击到上限 → 放弃: 网络真死别死循环, 交给用户", () => {
   assert.equal(isFakeEnded({ pos: 27.9, duration: 268.9, streak: 3 }), false);
   assert.equal(isFakeEnded({ pos: 27.9, duration: 268.9, streak: 2 }), true);
+});
+
+// 1.8.155 提前量自适应: 下一首没本地字节 (短曲窗口不够蜂窝拉完整曲)
+// 得现场建流 —— 外网流建立 1~3 秒, 0.45 秒窗切过去 play 落在空窗被拒
+// → 冻死 (2026-12-23 三连案)。没就绪放大到 3 秒 (边下边播提前起流,
+// 趁旧歌还响着建立), 后台宁裁尾不冻死。
+const { HANDOFF_SLOW_WINDOW_S } = require(path.join(dir, "handoff.js"));
+
+test("下一首没就绪 → 提前量放大到 3 秒 (给流建立留时间)", () => {
+  assert.equal(HANDOFF_SLOW_WINDOW_S, 3);
+  const v = shouldHandoffEarly({ ...BASE, remaining: 2.5, nextReady: false });
+  assert.deepEqual(v, { handoff: true, spent: true });
+  // 复位线跟着慢窗走: 2.5 秒在旧复位线 (1 秒) 之外也进窗 —— 慢窗够得着
+  assert.equal(shouldHandoffEarly(
+    { ...BASE, remaining: 3.6, nextReady: false }).handoff, false);  // 窗外复位
+});
+
+test("下一首已就绪 (预取/缓存) → 照旧 0.45 秒秒切, 不裁尾", () => {
+  assert.equal(shouldHandoffEarly({ ...BASE, remaining: 1.5, nextReady: true })
+    .handoff, false);
+  assert.equal(shouldHandoffEarly({ ...BASE, remaining: 0.3, nextReady: true })
+    .handoff, true);
+});
+
+test("慢窗也不越界: 剩 5 秒不动手 (3 秒窗之外), 前台/拖条照旧不切", () => {
+  assert.equal(shouldHandoffEarly({ ...BASE, remaining: 5, nextReady: false })
+    .handoff, false);
+  assert.equal(shouldHandoffEarly(
+    { ...BASE, remaining: 2, nextReady: false, hidden: false }).handoff, false);
+  assert.equal(shouldHandoffEarly(
+    { ...BASE, remaining: 2, nextReady: false, scrubbing: true }).handoff, false);
 });
