@@ -1,0 +1,100 @@
+// music-player-core — 播放核心 (1.8.166 按用户方案重写)。
+//
+// 用户方案: 「把播放列表当做一个完整的音频」—— 深度预取保持未来 60
+// 秒的音频全在本地 (music-player-prefetch), 播放永远优先本地字节,
+// ended 就切下一首 (数据在, 秒切没有空窗)。
+//
+// 旧的自愈机器 (play-watchdog 看门狗 / ghost-heal 幽灵判定 / 假 ended
+// 闸 / handoff 慢窗接力 / gap-pad 空窗静音垫 / thaw 解冻归位 ——
+// 1.8.149~165 十七层补丁) 全部退役: 那是「切歌现场等网络」时代的病,
+// 数据永远在本地就没有那些病。出错只做一件简单的事: 3 秒后重试
+// 一次, 再不行就诚实停下 (按钮显示真实状态, 不留僵尸)。
+//
+// 事件绑定/锁屏键位/MediaSession 住各旧文件 (接线名不变); 这里是
+// 起播/暂停/重试的本体。
+"use strict";
+/* global audioElement, currentTrack, logPlayback, reblobCurrentSource,
+          updatePlayButtons */
+/* exported pauseAudio, startAudio, notePlaybackFailed,
+            notePlaybackSucceeded, playInterrupted, pauseByApp,
+            resetHealState */
+
+let playInterrupted = false;  // 被系统掐过: 下次起播先重挂
+let pauseByApp = false;       // 我们自己掐的 pause (认系统打断用)
+
+let retryTimer = 0;         // 出错后的那一次 3 秒重试
+let retried = false;        // 本曲试过了 (出声复位; 一曲只自救一次)
+
+/** 换曲了: 打断/暂停旗复位 (loadTrack 调)。 */
+function resetHealState() {
+  playInterrupted = false;
+  pauseByApp = false;
+  retried = false;
+  clearTimeout(retryTimer);
+  retryTimer = 0;
+}
+
+/** 起播: 本地优先 (blob 直读), 裸 play 被拒就重挂一次。 */
+function startAudio() {
+  const audio = audioElement();
+  if (playInterrupted || (!audio.paused && audio.currentTime === 0
+                          && !audio.readyState)) {
+    return unlockPlay();
+  }
+  return Promise.resolve(audio.play()).catch((error) => {
+    if (error && error.name === "AbortError") throw error;   // 换源接力
+    playInterrupted = true;
+    return unlockPlay();
+  });
+}
+
+/** 重挂: blob 重造新 URL (iOS 上 blob 经 load() 会打残), 流同源 load。 */
+async function unlockPlay() {
+  const audio = audioElement();
+  const at = audio.currentTime;
+  const resumable = at > 0 && isFinite(audio.duration) && at < audio.duration - 1;
+  playInterrupted = true;
+  if (audio.src.startsWith("blob:") && await reblobCurrentSource()) {
+    logPlayback("unlock", `blob 重造 @${Math.round(at)}s`);
+  } else {
+    logPlayback("unlock", `同源重挂 @${Math.round(at)}s`);
+    audio.load();
+  }
+  if (resumable) audio.currentTime = at;
+  return Promise.resolve(audio.play()).then((result) => {
+    playInterrupted = false;
+    return result;
+  });
+}
+
+/** 暂停 (用户/锁屏/换源都走这): pause 事件好认出「不是我们掐的」。 */
+function pauseAudio() {
+  const audio = audioElement();
+  if (audio.paused) return;
+  pauseByApp = true;         // 旗供 pause 事件认自发暂停 (events 层读)
+  audio.pause();
+}
+
+/** 出错 (audio error 事件调): 一件事 —— 3 秒后重试一次, 再坏就停。 */
+function notePlaybackFailed() {
+  const audio = audioElement();
+  logPlayback("element-error",
+              `code=${audio.error ? audio.error.code : "?"}`);
+  if (!currentTrack || retried) {          // 本曲已试过: 诚实暂停
+    updatePlayButtons();
+    return;
+  }
+  retried = true;
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => {
+    retryTimer = 0;
+    startAudio().catch(() => updatePlayButtons());
+  }, 3000);
+}
+
+/** 出声了: 重试资格复位。 */
+function notePlaybackSucceeded() {
+  retried = false;
+  clearTimeout(retryTimer);
+  retryTimer = 0;
+}

@@ -6,9 +6,8 @@
 // data/death-reports.jsonl, 快照走大 payload (事件打点的 80 字符封顶
 // 装不下)。谁登录都能报。
 "use strict";
-/* global audioElement, currentTrack, fakeEndedStreak, gapPadInfo,
-          lastInterruptAt, lastTimeupdateAt, pauseByApp, playInterrupted,
-          pendingNetworkRetry, scrubbing */
+/* global audioElement, currentTrack, lastKnownTime, playInterrupted,
+          pauseByApp, scrubbing */
 /* exported sendDeathReport */
 
 function scriptVerOf(needle) {
@@ -46,11 +45,8 @@ function collectDeathReport() {
       buffered,
     },
     heal: {
-      playInterrupted, pauseByApp, fakeEndedStreak,
-      pendingNetworkRetry, scrubbing,
-      msSinceTimeupdate: lastTimeupdateAt ? Date.now() - lastTimeupdateAt : -1,
-      msSinceInterrupt: lastInterruptAt ? Date.now() - lastInterruptAt : -1,
-      pad: gapPadInfo(),
+      playInterrupted, pauseByApp, scrubbing,   // 1.8.166 极简: 旗住 core
+      lastKnownTime: typeof lastKnownTime !== "undefined" ? lastKnownTime : -1,
     },
     page: {
       hidden: document.hidden, online: navigator.onLine,

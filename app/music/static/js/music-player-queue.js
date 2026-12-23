@@ -2,21 +2,18 @@
 // 1.8.76 源解析拆 sources, loadTrack 源同步落定 (连播主刀); 159 handoff
 // 时长库优先; 163 discardNetworkRetry 守卫 (script 竞态免疫)。
 "use strict";
-/* global fakeEndedStreak, gapPadStart, networkRetryAttempts, nextUpcomingTrack,
-          prefetched, trackLocalCached, audioElement, createPlayQueue,
-          currentTrack: writable, directStreamURL, discardNetworkRetry,
-          discardPrefetch, heroSnapHold,
+/* global prefetched, trackLocalCached, audioElement, createPlayQueue,
+          currentTrack: writable, directStreamURL, discardPrefetch, heroSnapHold,
           loadLyrics, lyricsActiveIndex: writable, lyricsCache, lyricsViewOpen,
           logPlayback, noteAudioSourceChanged, pauseAudio, playQueue: writable,
-          playbackDuration, playRecorded: writable,
-          playerUpgradeDownloadedSource, playingObjectURL: writable,
-          prefetchLyrics, prefetchNextTrack, prefetched: writable,
-          queueAdvance, queueCurrent, queueGoBack, queueShuffleAll,
-          queueViewOpen, renderPlayerChrome, renderQueueView,
-          savePlayerState, scrubbing: writable, shouldHandoffEarly,
-          startAudio, syncLyricsButton, toast,
+          resetHealState,
+          playRecorded: writable, playerUpgradeDownloadedSource,
+          playingObjectURL: writable, prefetchLyrics, prefetchNextTrack,
+          prefetched: writable, queueAdvance, queueCurrent, queueGoBack,
+          queueShuffleAll, queueViewOpen, renderPlayerChrome, renderQueueView,
+          savePlayerState, startAudio, syncLyricsButton, toast,
           trackChangeListeners, trackLocalCached, updateMediaSession */
-/* exported loadTrack, lyricsActiveIndex, maybeHandoffEarly, onTrackChange,
+/* exported loadTrack, lyricsActiveIndex, onTrackChange,
             playRecorded, playerCurrentTrack, playerCurrentTrackId,
             playerIsPlaying, playerNext, playerPrevious, playerStart,
             playerToggle */
@@ -113,7 +110,7 @@ async function loadTrack(track, autoplay, startTime = 0) {
   playingObjectURL = "";
   if (prefetchedURL) prefetched = null;    // 占位交给 audio, 别再 revoke
   else discardPrefetch();                  // 其余情况旧预取作废
-  if (typeof discardNetworkRetry === "function") discardNetworkRetry();  // 1.8.87
+  resetHealState();   // 1.8.166 换曲: 重试/打断旗复位 (core)
   renderPlayerChrome();
   // 队列没开着就不整页重铺 (翻开时会现铺) —— innerHTML 大重建在主线程,
   // 切歌那一拍挤上去, 封面 3D 落定的动画跟着掉帧 (1.8.61 修「切歌很卡」)
@@ -152,38 +149,6 @@ async function loadTrack(track, autoplay, startTime = 0) {
 
 function playerCurrentTrackId() {
   return currentTrack ? currentTrack.track_id : 0;
-}
-
-/** 后台连播提前接力 (1.8.100, 裁决住 handoff.js node 直测): 趁声音
-    还在响把下一曲切了 —— iOS 在「上一曲停、下一曲没出声」的空窗里能
-    把整页挂起, 会话活着时换源即接上。前台不切 (零裁切), ended 保底。 */
-let handoffSpent = false;   // 本曲末尾的接力已用过 (剩余回 1 秒上自动复位)
-
-function maybeHandoffEarly() {
-  const audio = audioElement();
-  // 1.8.159 时长基准反转: 库时长优先 —— 死亡报告 16:10 案实锤元素时长
-  // 翻脸偏短 (114s 的曲读到 65s → handoff 提前 49s 切歌 = 用户「没播完
-  // 就切」); 元素时长只在库里没有时兜底 (与假 ended 闸同一铁律)
-  const library = playbackDuration();
-  const duration = (isFinite(library) && library > 0)
-    ? library
-    : (isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0)
-  const next = nextUpcomingTrack();   // 1.8.155 下一首就绪度: 提前量自适应
-  const verdict = shouldHandoffEarly({
-    hidden: document.hidden,
-    scrubbing,
-    repeatOne: !!(playQueue && playQueue.repeat === "one"),
-    remaining: duration - audio.currentTime,
-    spent: handoffSpent,
-    nextReady: !!next && (trackLocalCached(next.track_id)
-                          || (prefetched && prefetched.trackId === next.track_id)),
-    netSlow: networkRetryAttempts > 0 || fakeEndedStreak > 0,
-  });
-  handoffSpent = verdict.spent;
-  if (verdict.handoff) {
-    gapPadStart("接力空窗");   // 1.8.155 趁还响着起垫: 换源空窗垫住会话
-    playerNext(true);   // 还在响 = 强续 (loadTrack 原状态带走)
-  }
 }
 
 /** 全屏页 ⋯ / ♥ 按钮要的当前曲目 (含恢复现场那首)。 */

@@ -10,6 +10,17 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.166", date="2026-12-23", items=[
+    ChangelogItem(kind="改进", text="按你的思路把播放核心整个重写了: 播放"
+                                   "列表就是一条大音频 —— 提前把接下来要播"
+                                   "的 60 秒全部缓冲到手机里, 播放永远读本"
+                                   "地, 一首放完立刻接下一首; 之前十七层修"
+                                   "修补补的自动抢救机器 (看门狗/幽灵判定/"
+                                   "接力计时/静音垫等) 全部拆掉, 出错只剩一"
+                                   "件事: 3 秒后重试一次, 不行就老实停下 —"
+                                   "— 代码少了一大半, 病根没了, 机器也不需"
+                                   "要了。"),
+]),
     ChangelogVersion(version="1.8.165", date="2026-12-23", items=[
     ChangelogItem(kind="修复", text="修了「Opening 只播 26 秒就被当放完切走」"
                                    "(它实际 41 秒): 判断「没放完就报放完」的"

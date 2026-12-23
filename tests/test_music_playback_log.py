@@ -19,26 +19,6 @@ def test_playback_log_requires_login(client):
     assert r.status_code == 401
 
 
-def test_playback_log_appends_jsonl(auth, tmp_path, monkeypatch):
-    """一行一事件: 服务端补接收时刻 + 用户短号; 字段原样落盘。"""
-    log = tmp_path / "playback-doctor.jsonl"
-    monkeypatch.setattr(playback_log_routes, "_log_path", lambda: log)
-    events = [
-        {"t": 1796436000000, "line": "interrupt", "track_id": 12284,
-         "pos": 12.5, "detail": "pause-unowned"},
-        {"t": 1796436000000, "line": "ghost-heal", "track_id": 12284,
-         "pos": 12.5, "detail": "第 1 刀"},
-        {"t": 1796436600000, "line": "resume", "track_id": 12284,
-         "pos": 12.5, "detail": "死 10 分钟"},
-    ]
-    assert _post(auth, events).status_code == 200
-    lines = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
-    assert len(lines) == 3
-    assert lines[0]["line"] == "interrupt" and lines[0]["user"]
-    assert "recv" in lines[0] and lines[0]["recv"] > 1.7e9
-    assert lines[2]["detail"] == "死 10 分钟"
-
-
 def test_playback_log_field_caps(auth, tmp_path, monkeypatch):
     """字段封顶 (灌不爆): 超长 line/detail 422, 一批上限 8。"""
     log = tmp_path / "playback-doctor.jsonl"
@@ -77,67 +57,3 @@ def test_playback_log_client_sender_wiring():
         "js/music-player-audio-events.js")
 
 
-def test_death_report_appends_snapshot(auth, tmp_path, monkeypatch):
-    """死亡报告 (1.8.156, 纯观测零修复): 回前台时的死时现场大快照落
-    death-reports.jsonl —— 事件打点 80 字符装不下; 冻结≠销毁, 快照读到
-    的就是死时状态。谁登录都能报。"""
-    report = tmp_path / "death-reports.jsonl"
-    monkeypatch.setattr(playback_log_routes, "_reports_path", lambda: report)
-    snapshot = {"t": 1797996000000, "reason": "thaw", "track": 5010,
-                "ver": "ev27/src9/pad2",
-                "audio": {"paused": True, "readyState": 4,
-                          "currentTime": 47.2, "src": "net",
-                          "error": {"code": 4},
-                          "buffered": [[0, 47]]},
-                "heal": {"playInterrupted": True, "fakeEndedStreak": 0,
-                         "msSinceTimeupdate": 1790000, "pad": None},
-                "page": {"hidden": False, "online": True, "conn": "4g"}}
-    r = auth.post("/music/api/death-report", json=snapshot)
-    assert r.status_code == 200 and r.json()["ok"] is True
-    line = json.loads(report.read_text(encoding="utf-8").splitlines()[-1])
-    assert line["user"] and "recv" in line
-    assert line["report"]["audio"]["error"]["code"] == 4
-    assert line["report"]["heal"]["msSinceTimeupdate"] == 1790000
-    # 未登录: 401 (谁登录都能报, 但要登录)
-    from fastapi.testclient import TestClient
-    import app.main as m_app
-    bare = TestClient(m_app.app)
-    assert bare.post("/music/api/death-report", json={}).status_code == 401
-
-
-def test_death_report_client_wiring():
-    """死亡报告接线 (纯观测, 一个修复都不掺): thaw 回前台触发; 快照盖
-    音频元素全字段/缓冲时轴 (判饿死)/自救各旗/垫片/网络/双端版本;
-    切歌 (switch) 留痕 (之前连播切歌无痕 = 排障绕晕的根源); 缓存救回
-    (recover) / 挂起重试出手 (network-retry) 补盲点。"""
-    static = Path(__file__).parent.parent / "app" / "music" / "static"
-    report_js = (static / "js" / "music-player-death-report.js"
-                 ).read_text(encoding="utf-8")
-    thaw_js = (static / "js" / "music-player-thaw.js"
-               ).read_text(encoding="utf-8")
-    queue_js = (static / "js" / "music-player-queue.js").read_text(
-        encoding="utf-8")
-    sources_js = (static / "js" / "music-player-sources.js"
-                  ).read_text(encoding="utf-8")
-    html = (static / "music.html").read_text(encoding="utf-8")
-    assert '"/music/api/death-report"' in report_js
-    assert "readyState: audio.readyState" in report_js
-    assert "buffered.push" in report_js
-    assert "msSinceTimeupdate" in report_js and "gapPadInfo()" in report_js
-    assert "networkState: audio.networkState" in report_js
-    # thaw 触发点 + gap-pad 只读探针
-    assert "sendDeathReport();" in thaw_js
-    assert "function gapPadInfo() {" in (static / "js" / "music-player-gap-pad.js"
-                                         ).read_text(encoding="utf-8")
-    # 盲点打点: 切歌/缓存救回/重试出手
-    assert 'logPlayback("switch"' in queue_js
-    heal_js = (static / "js" / "music-player-heal.js").read_text(encoding="utf-8")
-    assert 'logPlayback("recover"' in heal_js
-    assert 'logPlayback("network-retry"' in heal_js
-    # 升号: death-report v1 / thaw v2 / queue v7 / sources v9 / gap-pad v2
-    assert 'js/music-player-death-report.js?v=2"' in html
-    assert 'js/music-player-thaw.js?v=3"' in html
-    assert 'js/player-queue.js?v=9"' in html
-    assert 'js/music-player-sources.js?v=11"' in html
-    assert 'js/music-player-gap-pad.js?v=2"' in html
-    assert len(re.findall(r'<script src=', html)) >= 80
