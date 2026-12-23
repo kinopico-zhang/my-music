@@ -1,0 +1,172 @@
+"""My Music 播放 E2E (1.8.158+): 真服务 + 真浏览器 + 真 wav 播放。
+
+用户令「你能不能端到端测试一下, 而不是每次都让我测」—— 八轮修复每批
+只有单测+源码断言, 页面真实行为靠用户手机当测试机。这里搭:
+uvicorn 测试实例 (隔离 DB + 手拼真 wav 曲) → chromium 播放 → 注入
+iOS 病态 (假 playing / 声音冻结) → 断言自愈链「回来就响」。
+
+跑法: pytest tests/e2e/ -q (playwright 住 /tmp/pvenv + LD_LIBRARY_PATH
+浏览器库, 缺了整组跳过, 不挡普通门禁)。场景从最小起: 起播推进 /
+冻结后回前台自动续 —— 后续批按死亡报告的新病理铺场景。
+"""
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import time
+import wave
+from pathlib import Path
+
+import pytest
+
+PW_PYTHON = "/tmp/pvenv/bin/python"
+
+pytestmark = pytest.mark.e2e
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _write_wav(path: Path, seconds: float = 6.0) -> None:
+    """真可播 wav (全零样本静音): E2E 的「真出声」判据 = currentTime 推进。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(44100)
+        w.writeframes(b"\x00\x00\x00\x00" * int(44100 * seconds))
+
+
+@pytest.fixture(scope="module")
+def e2e_server(tmp_path_factory: pytest.TempPathFactory) -> dict:
+    """uvicorn 测试实例: 隔离库 + 一张真 wav 专辑, 登录后 yield 基址。"""
+    if shutil.which("uvicorn") is None and not Path(".venv/bin/uvicorn").is_file():
+        pytest.skip("无 uvicorn, 跳过 E2E")
+    root = tmp_path_factory.mktemp("e2e-music")
+    music_dir = root / "music"
+    _write_wav(music_dir / "E2E Artist" / "Silence" / "01 Six Seconds.wav", 6.0)
+    _write_wav(music_dir / "E2E Artist" / "Silence" / "02 Another.wav", 6.0)
+    db_path = root / "music.db"
+    users_db = root / "users.db"
+    port = _free_port()
+    env = {
+        **os.environ,
+        "MYTESLA_MUSIC_DB": f"sqlite:///{db_path}",   # 完整 URL (裸路径炸 SQLAlchemy)
+        "MYTESLA_MUSIC_DIR": str(music_dir),
+        "MYHOME_USERS_DB": f"sqlite:///{users_db}",
+        "AUTH_USER": "e2e",
+        "AUTH_PASS": "e2e-pass-123",
+    }
+    proc = subprocess.Popen(
+        [".venv/bin/uvicorn", "app.main:app", "--host", "127.0.0.1",
+         "--port", str(port), "--log-level", "warning"],
+        cwd=Path(__file__).parent.parent.parent, env=env,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    base = f"http://127.0.0.1:{port}"
+    import urllib.request
+    import urllib.error
+    for _ in range(60):          # 等服务就绪 (最长 30s)
+        try:
+            urllib.request.urlopen(f"{base}/login", timeout=1)
+            break
+        except (urllib.error.URLError, ConnectionError, OSError):
+            time.sleep(0.5)
+    else:
+        proc.kill()
+        pytest.fail("E2E 服务没起来")
+    # 首扫 (建库): 登录 (Set-Cookie 签发会话) + rescan
+    import re
+    login = urllib.request.Request(
+        f"{base}/api/login", data=b'{"user": "e2e", "password": "e2e-pass-123"}',
+        headers={"Content-Type": "application/json"})
+    resp = urllib.request.urlopen(login, timeout=5)
+    cookies = resp.headers.get_all("Set-Cookie") or []
+    tokens = [m for c in cookies for m in re.findall(r"auth=([^;]+)", c)
+              if m and m != '""']
+    assert tokens, f"登录没签发会话: {cookies!r}"
+    token = tokens[-1]   # 双 Set-Cookie: 头一个清旧 path 的空值, 取真令牌
+    req = urllib.request.Request(f"{base}/music/api/rescan", method="POST",
+                                 headers={"Cookie": f"auth={token}"})
+    urllib.request.urlopen(req, timeout=60).read()
+    yield {"base": base, "token": token}
+    proc.terminate()
+    proc.wait(timeout=10)
+
+
+@pytest.fixture(scope="module")
+def e2e_browser():
+    """chromium (playwright 住 /tmp/pvenv; 库路径照 browser-verify 配方)。"""
+    if not Path(PW_PYTHON).exists():
+        pytest.skip("/tmp/pvenv 无 playwright, 跳过 E2E")
+    import sys
+    for cand in Path("/tmp/pvenv/lib").glob("python3*/site-packages"):
+        sys.path.insert(0, str(cand))   # playwright 住 /tmp/pvenv (纯客户端)
+    from playwright.sync_api import sync_playwright
+    libs = str(Path.home() / "pwlibs/extracted/usr/lib/x86_64-linux-gnu")
+    env = {**os.environ, "LD_LIBRARY_PATH": libs}
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
+        yield browser
+        browser.close()
+
+
+def _open_player(server: dict, browser) -> object:
+    """登录态打开 /music/ (页面脚本全加载后用 loadTrack 驱动播放 —— E2E
+    验的是播放器链路, 不是 UI 点歌; 曲目走真 API 拿)。"""
+    ctx = browser.new_context()
+    ctx.add_cookies([{"name": "auth", "value": server["token"], "url": server["base"]}])
+    page = ctx.new_page()
+    page.goto(server["base"] + "/music/", wait_until="domcontentloaded")
+    page.wait_for_function("typeof loadTrack === 'function'", timeout=15000)
+    return page
+
+
+def _play_first_track(page) -> None:
+    """API 拿第一首, 页面里 loadTrack(track, autoplay) —— E2E 的起播。"""
+    page.evaluate("""async () => {
+      const r = await fetch("/music/api/tracks?limit=5");
+      const data = await r.json();
+      loadTrack(data.tracks[0], true, 0);
+    }""")
+
+
+def _current_time(page) -> float:
+    return page.evaluate("document.getElementById('audio').currentTime")
+
+
+def test_play_advances(e2e_server, e2e_browser):
+    """起播后 currentTime 真推进 (E2E 的地基: 浏览器真在播 wav)。"""
+    page = _open_player(e2e_server, e2e_browser)
+    _play_first_track(page)
+    time.sleep(2.5)                       # 起播 + 走两秒
+    t1 = _current_time(page)
+    time.sleep(2.0)
+    t2 = _current_time(page)
+    assert t2 > t1 > 0, f"没在播: t1={t1} t2={t2}"
+
+
+def test_interrupted_then_visible_resumes(e2e_server, e2e_browser):
+    """核心场景 (1.8.149/158 线): 系统掐 pause (非自发, 打断旗立) →
+    回前台 → thaw auto-resume 自动续 —— 用户「回来就响」。evaluate 直接
+    audio.pause() 不走 pauseAudio() = pause 事件被认成系统打断 (1.8.71)。"""
+    page = _open_player(e2e_server, e2e_browser)
+    _play_first_track(page)
+    time.sleep(2.0)                          # 起播
+    t_before = _current_time(page)
+    assert t_before > 0, "起播没成"
+    page.evaluate("document.getElementById('audio').pause()")   # 模拟系统掐
+    time.sleep(0.5)
+    t_stopped = _current_time(page)
+    assert page.evaluate("document.getElementById('audio').paused"), \
+        "模拟打断没成 (元素没停)"
+    # 回前台: thaw 的 visibilitychange → auto-resume → unlockPlay 重挂续播
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    time.sleep(2.5)
+    t_after = _current_time(page)
+    assert not page.evaluate("document.getElementById('audio').paused"), \
+        "auto-resume 没起 (回前台仍是暂停)"
+    assert t_after > t_stopped, f"回来没继续: {t_stopped} -> {t_after}"
