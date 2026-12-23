@@ -10,6 +10,14 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.169", date="2026-12-23", items=[
+    ChangelogItem(kind="修复", text="补回被误拆的关键一步: 数据全在本地"
+                                   "仍接不上, 卡的不是数据是系统的播放锁 —"
+                                   "后台换歌那一瞬 (旧歌已停新歌没出声) 系"
+                                   "统直接拒绝播放; 解法是剩最后半秒趁声"
+                                   "音还在就提前换下一首, 通道不空窗就锁"
+                                   "不住 —— 六行, 不带之前那些计时机器"),
+]),
     ChangelogVersion(version="1.8.168", date="2026-12-23", items=[
     ChangelogItem(kind="修复", text="修了「第一首放完接不上第二首」: 一首"
                                    "放完切歌那下偶发起不来, 我把重试排了"

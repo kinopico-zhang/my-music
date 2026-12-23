@@ -58,6 +58,18 @@ function bindPlayerAudioEvents(audio) {
     lastKnownTime = audio.currentTime;
     savePlayerStateThrottled();        // 出声就存档
     prefetchNextTrack();               // 深度预取: 保持未来 60s 在本地
+    // 趁还响着提前切 (1.8.169 极简版): 后台换歌那一瞬 iOS 锁 play
+    // (数据在本地也拒, error 4 = 拒绝回执) —— 剩 0.35 秒且下一首
+    // objectURL 就位时提前换, 通道不空窗锁不住 (1.8.166 拆机器拆过头,
+    // 这 6 行是绕锁的正解不是补丁)
+    if (document.hidden && !scrubbing && playQueue
+        && playQueue.repeat !== "one") {
+      const total = playbackDuration();
+      if (total > 0 && total - audio.currentTime < 0.35
+          && total - audio.currentTime > 0) {
+        playerNext(true);
+      }
+    }
     const total = playbackDuration();
     const progress = total > 0
       ? Math.min(1, Math.max(0, audio.currentTime / total)) : 0;
