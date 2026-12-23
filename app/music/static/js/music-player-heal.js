@@ -12,7 +12,8 @@
 // 拆出 (JS 200 行帽按域分家)。
 "use strict";
 /* global audioElement, createGhostHealDetector, currentTrack,
-          fakeEndedStreak: writable, isStarvedPause, lastInterruptAt: writable,
+          fakeEndedStreak: writable, gapPadStart, isStarvedPause,
+          lastInterruptAt: writable,
           logPlayback, pendingNetworkRetry: writable, retryAfterNetworkDrop,
           scrubbing: writable, unlockPlay, updatePlayButtons */
 /* exported maybeHealGhostPlayback, healStarvedPause */
@@ -32,7 +33,10 @@ function maybeHealGhostPlayback() {
     .catch((error) => {
       // 医失败 (对方占着会话/play 被拒): load 已把元素掐停 —— 界面同步成
       // 诚实暂停, 别留「按钮显示在播、实际没声」的僵尸 (2026-12-06 实报)
+      // 1.8.157 补垫: play 被拒常因页面无活跃音频 (假 playing 撤垫案) —
+      // 垫回去撑住会话, 下一刀的 play 不再被拒 (页面活着垫就起得来)
       logPlayback("heal-rejected", String(error && error.name || error));
+      gapPadStart("被拒补垫");
       updatePlayButtons();
     });
 }

@@ -9,6 +9,15 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.157", date="2026-12-23", items=[
+    ChangelogItem(kind="修复", text="死亡报告抓到真凶: 换歌后系统会误报"
+                                   "「开始播放了」, 应用信了就把垫着的静"
+                                   "音撤了, 结果真声一直没来, 应用失去声"
+                                   "音通道, 之后每次自动恢复都被系统拒绝"
+                                   " —— 静音白垫、越救越死; 现在撤静音只"
+                                   "认「进度真的在走」, 恢复被拒就立刻把"
+                                   "静音垫回去, 自救在后台就能转起来。"),
+]),
     ChangelogVersion(version="1.8.156", date="2026-12-23", items=[
     ChangelogItem(kind="改进", text="先查病再开药: 每次回到应用, 手机会"
                                    "把停播那刻的完整现场一次性传回服务器"

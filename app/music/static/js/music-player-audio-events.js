@@ -102,7 +102,6 @@ function bindPlayerAudioEvents(audio) {
   // timeupdate 每拍照旧过判定 (出声路的快驱动)。
 
   audio.addEventListener("playing", () => {
-    gapPadStop();          // 1.8.155 新声真起了, 撤垫
     fakeEndedStreak = 0;   // 假 ended 连击复位 (1.8.151 出声=网络活了)
     rearmMediaSession();   // 1.8.70 iOS 认出声那刻的键位, 重挂 (幂等)
     if (lastInterruptAt) {   // 1.8.145 打断复活: 带上死了多久 (遥测闭环)
@@ -134,6 +133,7 @@ function bindPlayerAudioEvents(audio) {
     audio.addEventListener(eventName, syncPositionState);
   }
   audio.addEventListener("timeupdate", () => {
+    if (audio.currentTime > 0.05) gapPadStop();   // 1.8.157 真出声才撤垫
     lastTimeupdateAt = Date.now();   // 幽灵播放探针 (1.8.85): 还在出声推进
     maybeHealGhostPlayback();        // 1.8.145 幽灵自愈: 后台导航打断的断播就地医
     savePlayerStateThrottled();      // 1.8.144 出声就存档 (后台定时器冻结也丢不了)

@@ -68,7 +68,7 @@ def test_music_play_hang_watchdog_wiring():
         < html.index("js/music-player-heal.js") \
         < html.index("js/music-player-audio-events.js")
     assert 'js/music-player-play-watchdog.js?v=1"' in html
-    assert 'js/music-player-heal.js?v=3"' in html
+    assert 'js/music-player-heal.js?v=4"' in html
     # ③ 打点铺满: 播停键点按 (元素当时态进 detail) / 重挂 / 播完 / 元素错
     assert 'logPlayback("tap"' in queue_js
     assert 'logPlayback("unlock"' in audio_js
@@ -83,7 +83,7 @@ def test_music_play_hang_watchdog_wiring():
     # 早期错误安全: 显式 trackId=0/pos=-1 绕开 currentTrack (此时可能未定义)
     assert "logPlayback(kind, text.slice(0, 80), 0, -1);" in log_js
     # 本批升号 (内容变了, 缓存家法)
-    assert 'js/music-player-audio-events.js?v=27"' in html
+    assert 'js/music-player-audio-events.js?v=28"' in html
     assert 'js/music-playback-log.js?v=2"' in html
     assert 'js/music-player-boot.js?v=6"' in html
     assert 'js/music-player-persistence.js?v=8"' in html
@@ -163,7 +163,7 @@ def test_music_pending_retry_driven_by_slow_poll():
     assert "if (pendingNetworkRetry) retryAfterNetworkDrop();" in heal_js
     assert heal_js.index("maybeHealGhostPlayback();") \
         < heal_js.index("if (pendingNetworkRetry)")
-    assert 'js/music-player-heal.js?v=3"' in html
+    assert 'js/music-player-heal.js?v=4"' in html
 
 
 def test_music_boot_log_carries_dual_version():
@@ -176,3 +176,27 @@ def test_music_boot_log_carries_dual_version():
     assert '兜底 v${scriptVer("music-player-sources.js")' in boot_js
     assert 'js/music-player-boot.js?v=6"' in (MUSIC_STATIC / "music.html"
                                               ).read_text(encoding="utf-8")
+
+
+def test_music_pad_stop_trusts_real_playback():
+    """1.8.157 修「假 playing 撤垫」(死亡报告 2026-12-23 14:23 实锤:
+    换源后 iOS 发 playing 但 currentTime 卡 0 永不出声 —— paused=false/
+    buffered 齐/锁屏显示在播的幽灵态; playing 触发撤垫=白垫, 撤后页面
+    无活跃音频, 自愈的 play 全被 AbortError 拒, 死寂到用户回前台)。
+    撤垫只信真出声 (timeupdate 且 currentTime 推进 >0.05); heal 重挂
+    被拒立刻补垫撑会话, 下一刀的 play 不再被拒。"""
+    audio_js = (MUSIC_STATIC / "js" / "music-player-audio-events.js"
+                ).read_text(encoding="utf-8")
+    heal_js = (MUSIC_STATIC / "js" / "music-player-heal.js"
+               ).read_text(encoding="utf-8")
+    html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
+    # playing 事件不撤垫; timeupdate 推进才撤
+    assert "gapPadStop" not in audio_js[audio_js.index('addEventListener("playing"')
+                                      :audio_js.index('addEventListener("play"')]
+    assert 'if (audio.currentTime > 0.05) gapPadStop();' in audio_js
+    assert audio_js.index('if (audio.currentTime > 0.05) gapPadStop();') \
+        < audio_js.index("lastTimeupdateAt = Date.now();")
+    # heal 被拒补垫
+    assert 'gapPadStart("被拒补垫");' in heal_js
+    assert 'js/music-player-audio-events.js?v=28"' in html
+    assert 'js/music-player-heal.js?v=4"' in html
