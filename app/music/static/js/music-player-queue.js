@@ -2,9 +2,10 @@
 // 1.8.66 切歌不改播放状态; 1.8.76 源解析拆去 sources, loadTrack 源同步
 // 落定 (连播主刀); 1.8.159 handoff 时长基准库优先 (元素时长翻脸案)。
 "use strict";
-/* global gapPadStart, nextUpcomingTrack, prefetched, trackLocalCached,
-          audioElement, createPlayQueue, currentTrack: writable,
-          directStreamURL, discardNetworkRetry, discardPrefetch, heroSnapHold,
+/* global fakeEndedStreak, gapPadStart, networkRetryAttempts, nextUpcomingTrack,
+          prefetched, trackLocalCached, audioElement, createPlayQueue,
+          currentTrack: writable, directStreamURL, discardNetworkRetry,
+          discardPrefetch, heroSnapHold,
           loadLyrics, lyricsActiveIndex: writable, lyricsCache, lyricsViewOpen,
           logPlayback, noteAudioSourceChanged, pauseAudio, playQueue: writable,
           playbackDuration, playRecorded: writable,
@@ -176,6 +177,7 @@ function maybeHandoffEarly() {
     spent: handoffSpent,
     nextReady: !!next && (trackLocalCached(next.track_id)
                           || (prefetched && prefetched.trackId === next.track_id)),
+    netSlow: networkRetryAttempts > 0 || fakeEndedStreak > 0,
   });
   handoffSpent = verdict.spent;
   if (verdict.handoff) {

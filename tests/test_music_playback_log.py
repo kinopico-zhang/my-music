@@ -137,7 +137,7 @@ def test_death_report_client_wiring():
     # 升号: death-report v1 / thaw v2 / queue v7 / sources v9 / gap-pad v2
     assert 'js/music-player-death-report.js?v=2"' in html
     assert 'js/music-player-thaw.js?v=3"' in html
-    assert 'js/player-queue.js?v=8"' in html
+    assert 'js/player-queue.js?v=9"' in html
     assert 'js/music-player-sources.js?v=10"' in html
     assert 'js/music-player-gap-pad.js?v=2"' in html
     assert len(re.findall(r'<script src=', html)) >= 80

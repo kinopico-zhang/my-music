@@ -220,7 +220,7 @@ def test_music_fake_ended_gate_wiring():
     assert "fakeEndedStreak = 0;   // 假 ended 连击复位 (1.8.151 出声=网络活了)" in audio_js
     # 判定本体 (handoff.js) + 升号 (1.8.152 再升: handoff v3)
     assert "function isFakeEnded(state) {" in handoff_js
-    assert 'js/handoff.js?v=4"' in html
+    assert 'js/handoff.js?v=5"' in html
     assert 'js/music-player-audio-events.js?v=31"' in html
 
 
@@ -254,5 +254,5 @@ def test_music_starved_pause_immediate_heal_wiring():
     assert "const STARVED_TOLERANCE_S = 0.5;" in handoff_js
     # 升号: heal v2 / handoff v3 / audio-events v26
     assert 'js/music-player-heal.js?v=5"' in html
-    assert 'js/handoff.js?v=4"' in html
+    assert 'js/handoff.js?v=5"' in html
     assert 'js/music-player-audio-events.js?v=31"' in html

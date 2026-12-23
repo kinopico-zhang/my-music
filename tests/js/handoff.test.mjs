@@ -117,3 +117,17 @@ test("慢窗也不越界: 剩 5 秒不动手 (3 秒窗之外), 前台/拖条照�
   assert.equal(shouldHandoffEarly(
     { ...BASE, remaining: 2, nextReady: false, scrubbing: true }).handoff, false);
 });
+
+// 1.8.161 netSlow 慢窗: 会话断流过 (重试/假 ended 出过手 = 网络差实锤,
+// 16:25 案 3 秒窗不够蜂窝建流, 空窗卡死 32 秒) → 慢窗放大到 6 秒
+const { HANDOFF_NET_SLOW_WINDOW_S } = require(path.join(dir, "handoff.js"));
+
+test("netSlow (断流过) → 慢窗放大到 6 秒, 正常网络保持 3 秒", () => {
+  assert.equal(HANDOFF_NET_SLOW_WINDOW_S, 6);
+  assert.equal(shouldHandoffEarly({ ...BASE, remaining: 5, nextReady: false,
+                                     netSlow: true }).handoff, true);
+  assert.equal(shouldHandoffEarly({ ...BASE, remaining: 5, nextReady: false,
+                                     netSlow: false }).handoff, false);
+  assert.equal(shouldHandoffEarly({ ...BASE, remaining: 6.7, nextReady: false,
+                                     netSlow: true }).handoff, false);  // 窗外
+});

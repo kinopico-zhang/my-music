@@ -9,11 +9,16 @@
 
 /** 提前量 (下一首本地字节已就绪): 秒切, 歌尾至多裁掉这一段。 */
 const HANDOFF_WINDOW_S = 0.45;
-/** 提前量 (下一首还没就绪, 得现场走网络): 外网蜂窝流建立要 1~3 秒,
+/** 提前量 (下一首没就绪, 得现场走网络): 外网蜂窝流建立要 1~3 秒,
     0.45 秒窗切过去 play 落在空窗里被拒 → 冻死 (2026-12-23 三连案:
     短曲播完时预取还没拉完)。放大到 3 秒给流建立留时间 —— 后台宁裁
-    尾不冻死 (前台不切, 自然播完零裁切规矩不破)。 */
+    尾不冻死 (前台不切, 自然播完零裁切规矩不破)。1.8.161 自适应: 会话
+    断流过 (networkRetry/heal 出过手 = 网络差实锤) 慢窗放大到 6 秒 —
+    3 秒窗不够蜂窝建流 (16:25 案: 5004 播完切 5005, 流没起来空窗
+    卡死 32 秒, 用户重启两次)。 */
 const HANDOFF_SLOW_WINDOW_S = 3;
+/** 网络差实锤时的慢窗 (会话断流过: 流建立时间翻倍都不止)。 */
+const HANDOFF_NET_SLOW_WINDOW_S = 6;
 /** 复位余量: 复位线 = 提前窗 + 这数, 窗外才算新曲时间轴 (资格复位)。 */
 const HANDOFF_RESET_MARGIN_S = 0.5;
 /** 假 ended 容差: 结束时进度离库时长不到这数 = 真播完。 */
@@ -76,7 +81,8 @@ function shouldHandoffEarly(state) {
   // 1.8.155 窗自适应: 下一首本地就绪 (预取 blob/缓存) 秒切; 没就绪
   // (短曲窗口不够蜂窝拉完整曲, 得现场建流) 提前 3 秒切给网络留时间;
   // 复位线跟窗走 (旧固定 1 秒 < 慢窗 3 秒, 慢窗永远够不着 —— node 测试逮住)
-  const window = state.nextReady ? HANDOFF_WINDOW_S : HANDOFF_SLOW_WINDOW_S;
+  const window = state.nextReady ? HANDOFF_WINDOW_S
+    : (state.netSlow ? HANDOFF_NET_SLOW_WINDOW_S : HANDOFF_SLOW_WINDOW_S);
   if (state.remaining > window + HANDOFF_RESET_MARGIN_S) {
     return { handoff: false, spent: false };   // 新曲时间轴: 资格复位
   }
@@ -91,7 +97,8 @@ function shouldHandoffEarly(state) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { HANDOFF_WINDOW_S, HANDOFF_SLOW_WINDOW_S,
-                     HANDOFF_RESET_MARGIN_S, shouldHandoffEarly,
+                     HANDOFF_NET_SLOW_WINDOW_S, HANDOFF_RESET_MARGIN_S,
+                     shouldHandoffEarly,
                      isFakeEnded, FAKE_END_TOLERANCE_S,
                      FAKE_END_MIN_TRACK_S, FAKE_END_MAX_STREAK,
                      isStarvedPause, STARVED_TOLERANCE_S };
