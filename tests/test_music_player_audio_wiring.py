@@ -46,7 +46,7 @@ def test_music_switch_keeps_playback_state():
     heal_js = (MUSIC_STATIC / "js" / "music-player-heal.js").read_text(
         encoding="utf-8")   # 1.8.158 失败兜底/重试域住 heal
     assert sources_js.count("noteAudioSourceChanged();") \
-        + heal_js.count("noteAudioSourceChanged();") == 3   # 1.8.158 + reblob 一处
+        + heal_js.count("noteAudioSourceChanged();") == 4   # 1.8.162 + rebuild 一处
     # 1.8.73 打断解锁补两道闸 (用户实报「在线的放不了, 下载过的能播」):
     # 换源自带的补刀 pause 不算打断; 解锁 seek 只在位置对得上当前源
     # 时长时放行 —— 陈值进度 seek 进不存在的位置 = 流媒体无声卡死

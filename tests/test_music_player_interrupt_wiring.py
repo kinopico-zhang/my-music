@@ -253,6 +253,6 @@ def test_music_starved_pause_immediate_heal_wiring():
     assert "function isStarvedPause(state) {" in handoff_js
     assert "const STARVED_TOLERANCE_S = 0.5;" in handoff_js
     # 升号: heal v2 / handoff v3 / audio-events v26
-    assert 'js/music-player-heal.js?v=5"' in html
+    assert 'js/music-player-heal.js?v=6"' in html
     assert 'js/handoff.js?v=5"' in html
     assert 'js/music-player-audio-events.js?v=31"' in html

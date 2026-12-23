@@ -21,11 +21,12 @@
 // 1.8.122 缓存真查: localBlobFor 撞「索引有、字节没」当场出账 (行图标翻),
 // 不等下趟对账 —— Safari 会随机清缓存, 「已下载」以真有没有为准。
 "use strict";
-/* global audioElement, autoCache, autoCacheEnabled, currentTrack, downloads,
+/* global audioElement, autoCache, autoCacheEnabled, bindPlayerAudioEvents,
+          currentTrack, lastKnownTime, logPlayback, playbackDuration, downloads,
           downloadsEnabled, noteAudioSourceChanged, startAudio */
 /* exported directStreamURL, localBlobFor, loadSequence,
             playerUpgradeDownloadedSource, playingObjectURL, reblobCurrentSource,
-            resolveTrackSource, trackLocalCached */
+            rebuildAudioElement, resolveTrackSource, trackLocalCached */
 
 let playingObjectURL = "";   // audio 正在用的 blob 源; 换曲时 revoke (攒着撑内存)
 let loadSequence = 0;        // 换源解析的过站号: 快速连切, 旧的解析回来直接作废
@@ -114,4 +115,26 @@ async function reblobCurrentSource() {
   audio.src = source;
   noteAudioSourceChanged();
   return true;
+}
+
+/** 坏态元素重建 (1.8.162): unlockPlay/heal 被 TypeError 拒 (WebKit 内
+    部错, 元素坏死: play() 直接抛, 16:31 案实锤自愈链被炸断 = 「停了
+    也不切歌」) —— 换一个干净元素: 重建 + 重绑事件 + 进度放回,
+    下一刀的 play 在干净元素上不再抛。 */
+function rebuildAudioElement() {
+  const old = audioElement();
+  const at = lastKnownTime || old.currentTime || 0;
+  const fresh = document.createElement("audio");
+  fresh.id = old.id;
+  fresh.preload = old.preload;
+  old.replaceWith(fresh);
+  bindPlayerAudioEvents(fresh);
+  logPlayback("rebuild", `换新元素 @${Math.round(at)}s`);
+  const audio = audioElement();
+  if (currentTrack) {
+    audio.src = playingObjectURL || directStreamURL(currentTrack.track_id);
+    noteAudioSourceChanged();
+  }
+  if (at > 0 && at < (playbackDuration() || Infinity) - 1) audio.currentTime = at;
+  return audio;
 }

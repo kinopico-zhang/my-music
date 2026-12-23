@@ -12,7 +12,8 @@
 // 拆出 (JS 200 行帽按域分家)。
 "use strict";
 /* global audioElement, createGhostHealDetector, currentTrack, localBlobFor,
-          logPlayback, noteAudioSourceChanged, startAudio, toast,
+          logPlayback, noteAudioSourceChanged, rebuildAudioElement, startAudio,
+          toast,
           trackLocalCached, unlockPlay, updatePlayButtons,
           playingObjectURL: writable, loadSequence: writable,
           fakeEndedStreak: writable, gapPadStart, isStarvedPause,
@@ -42,11 +43,16 @@ function maybeHealGhostPlayback() {
   logPlayback("ghost-heal", `第 ${ghostHeal.healCount()} 刀`);
   unlockPlay().then(() => logPlayback("heal-ok", "重挂续播成功"))
     .catch((error) => {
-      // 医失败 (对方占着会话/play 被拒): load 已把元素掐停 —— 界面同步成
-      // 诚实暂停, 别留「按钮显示在播、实际没声」的僵尸 (2026-12-06 实报)
-      // 1.8.157 补垫: play 被拒常因页面无活跃音频 (假 playing 撤垫案) —
-      // 垫回去撑住会话, 下一刀的 play 不再被拒 (页面活着垫就起得来)
+      // 医失败 (对方占着会话/play 被拒): 界面同步成诚实暂停 (不留僵尸);
+      // 1.8.157 补垫撑会话; 1.8.162 TypeError (WebKit 内部错 = 元素坏死,
+      // 16:31 案自愈链被它炸断, 「停了也不切歌」) —— 换新元素, 下一刀
+      // 在干净元素上不再抛
       logPlayback("heal-rejected", String(error && error.name || error));
+      if (error && error.name === "TypeError") {
+        rebuildAudioElement();
+        startAudio().catch(() => updatePlayButtons());
+        return;
+      }
       gapPadStart("被拒补垫");
       updatePlayButtons();
     });

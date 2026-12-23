@@ -70,7 +70,7 @@ def test_music_play_hang_watchdog_wiring():
         < html.index("js/music-player-heal.js") \
         < html.index("js/music-player-audio-events.js")
     assert 'js/music-player-play-watchdog.js?v=2"' in html
-    assert 'js/music-player-heal.js?v=5"' in html
+    assert 'js/music-player-heal.js?v=6"' in html
     # ③ 打点铺满: 播停键点按 (元素当时态进 detail) / 重挂 / 播完 / 元素错
     assert 'logPlayback("tap"' in queue_js
     assert 'logPlayback("unlock"' in audio_js
@@ -135,7 +135,7 @@ def test_music_network_retry_runs_in_background():
     # 快慢两档 + 出声清零
     assert "networkRetryAttempts === 0 ? 3000 : 15000" in heal_js
     assert "networkRetryAttempts = 0;      // 1.8.153 出声了" in heal_js
-    assert 'js/music-player-sources.js?v=10"' in html
+    assert 'js/music-player-sources.js?v=11"' in html
 
 
 def test_music_boot_log_carries_player_version():
@@ -165,7 +165,7 @@ def test_music_pending_retry_driven_by_slow_poll():
     assert "if (pendingNetworkRetry) retryAfterNetworkDrop();" in heal_js
     assert heal_js.index("maybeHealGhostPlayback();") \
         < heal_js.index("if (pendingNetworkRetry)")
-    assert 'js/music-player-heal.js?v=5"' in html
+    assert 'js/music-player-heal.js?v=6"' in html
 
 
 def test_music_boot_log_carries_dual_version():
@@ -201,7 +201,7 @@ def test_music_pad_stop_trusts_real_playback():
     # heal 被拒补垫
     assert 'gapPadStart("被拒补垫");' in heal_js
     assert 'js/music-player-audio-events.js?v=31"' in html
-    assert 'js/music-player-heal.js?v=5"' in html
+    assert 'js/music-player-heal.js?v=6"' in html
 
 
 def test_music_unlock_reblobs_and_thaw_resumes_ghost():
@@ -233,6 +233,30 @@ def test_music_unlock_reblobs_and_thaw_resumes_ghost():
     assert "retryAfterNetworkDrop" not in sources_js.split("1.8.158")[0]
     html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
     assert 'js/music-player-audio-events.js?v=31"' in html
-    assert 'js/music-player-sources.js?v=10"' in html
-    assert 'js/music-player-heal.js?v=5"' in html
+    assert 'js/music-player-sources.js?v=11"' in html
+    assert 'js/music-player-heal.js?v=6"' in html
     assert 'js/music-player-thaw.js?v=3"' in html
+
+
+def test_music_rebuild_on_typeerror():
+    """1.8.162 修「停了也不切歌」(16:31 案: heal 出手 → unlockPlay 被
+    TypeError 拒 (WebKit 内部错 = 元素坏死, play() 直接抛) → 自愈链
+    被炸断 —— watchdog/假 ended 闸/挂起重试全走 unlockPlay 全炸, 元素
+    卡死坏态无 ended 无切歌)。对策: rebuildAudioElement (sources 域)
+    —— 重建干净元素 + 重绑事件 + 进度放回 (lastKnownTime); heal 的
+    TypeError 分支换元素后立刻 startAudio。锅在代码不在网络: 每单死因
+    都是代码层没兜住 (用户点名)。"""
+    sources_js = (MUSIC_STATIC / "js" / "music-player-sources.js"
+                  ).read_text(encoding="utf-8")
+    heal_js = (MUSIC_STATIC / "js" / "music-player-heal.js"
+               ).read_text(encoding="utf-8")
+    html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
+    assert "function rebuildAudioElement()" in sources_js
+    assert "bindPlayerAudioEvents(fresh);" in sources_js
+    assert "old.replaceWith(fresh);" in sources_js
+    # heal 的 TypeError 分支: 换元素再试播
+    assert 'error.name === "TypeError"' in heal_js
+    assert "rebuildAudioElement();" in heal_js
+    assert "startAudio().catch(() => updatePlayButtons());" in heal_js
+    assert 'js/music-player-sources.js?v=11"' in html
+    assert 'js/music-player-heal.js?v=6"' in html

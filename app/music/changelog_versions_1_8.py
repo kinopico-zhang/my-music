@@ -9,6 +9,15 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.162", date="2026-12-23", items=[
+    ChangelogItem(kind="修复", text="修了歌停了以后怎么都不动 (不切歌"
+                                   "也不恢复): 播放零件偶发进入坏死态"
+                                   "(系统内部报错, 一切恢复手段调用它都"
+                                   "被弹回), 自动修复链当场断成两截 —"
+                                   "— 现在识别出这种坏死就整个换新零件"
+                                   "(播放进度原样接上), 修复链不再被卡"
+                                   "断"),
+]),
     ChangelogVersion(version="1.8.161", date="2026-12-23", items=[
     ChangelogItem(kind="修复", text="修了换歌瞬间卡死半分钟: 手机网络差"
                                    "的时候 (这轮连播里断过流的), 换歌前"
