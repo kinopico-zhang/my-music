@@ -25,7 +25,7 @@ def test_music_scrub_display_uses_library_duration():
     assert "currentTrack.duration_seconds" in state_js
     slider_js = (MUSIC_STATIC / "js" / "music-player-slider.js"
                  ).read_text(encoding="utf-8")
-    assert (audio_js.count("const total = playbackDuration();") == 2  # 1.8.169 提前切加一处
+    assert (audio_js.count("const total = playbackDuration();") == 3  # 169 提前切 + 170 假完闸
             and slider_js.count("const total = playbackDuration();") == 2)
     assert "function renderTimes(" in slider_js   # 单一来源, slider 导出
     assert "renderTimes(audio.currentTime, playbackDuration());" in audio_js

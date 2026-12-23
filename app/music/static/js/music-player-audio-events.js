@@ -16,6 +16,7 @@
 /* exported bindPlayerAudioEvents, noteAudioSourceChanged, lastKnownTime */
 
 let lastKnownTime = 0;    // 最后推进位置 (死亡报告观测用)
+let endedRetries = 0;    // 提前 ended 的重挂次数 (出声复位; 2 次后放行切歌)
 
 /** 换源了 (换曲/缓存升级): 状态旗复位。 */
 function noteAudioSourceChanged() {
@@ -24,6 +25,7 @@ function noteAudioSourceChanged() {
 
 function bindPlayerAudioEvents(audio) {
   audio.addEventListener("playing", () => {
+    endedRetries = 0;                // 真出声了: 提前 ended 重挂复位
     updatePlayButtons();
     rearmMediaSession();               // iOS 认出声那刻的键位, 重挂 (幂等)
     notePlaybackSucceeded();           // 出声: 重试资格复位 (core)
@@ -84,7 +86,17 @@ function bindPlayerAudioEvents(audio) {
     highlightActiveLyric();
   });
   audio.addEventListener("ended", () => {
-    // 数据在本地 (blob 完整文件), ended 可信 —— 直接切下一首
+    // iOS 解码偶发提前 ended (20:09 案: 26.5/114 「完」, 音频停=通道死,
+    // 后续全拒): 没到库长就报完 = 假完, 重挂续播 (≤2 次, 之后放行切歌)
+    const total = playbackDuration();
+    if (total > 30 && audio.currentTime < total - 5 && endedRetries < 2) {
+      endedRetries += 1;
+      logPlayback("early-ended",
+                  `@${Math.round(audio.currentTime)}/${Math.round(total)} 重挂`);
+      startAudio().catch(() => updatePlayButtons());
+      return;
+    }
+    endedRetries = 0;
     logPlayback("ended", currentTrack ? `#${currentTrack.track_id} 完` : "完");
     if (playQueue && playQueue.repeat === "one") {
       audio.currentTime = 0;
