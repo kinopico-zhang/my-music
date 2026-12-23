@@ -3,40 +3,49 @@
 // 不落定 —— 不 resolve 也不 reject, play/pause/playing 事件一个不发:
 // 按钮停在旧图标 (updatePlayButtons 全靠事件刷)、没有声音、打点也全哑
 // (遥测全挂在事件上, 生产实锤一条没到 = 「点播放按钮图标都不变」)。
-// 挂起窗口内元素只要有动静 (在拉数据/在推进, 慢网不算挂起) 就续命;
-// 数据都到位了 (readyState≥2) 还 5 秒无动静 = 挂起: 只打点留证 (play-
-// hang), 不动元素 —— 挂起态与幽灵态签名相同 (自称在播/进度冻结/无事
-// 件), 自愈循环 (music-player-heal, 退避+封顶) 本来就是医它的: 会话一
-// 空出来自动接着放。掐 pause 反而会把它伪装成「用户暂停」, 把重试循环
-// 掐死。真挂起的 play() 后续被 load() 换源顶掉, 上游照常吞。
-// 从 music-player-audio-events 拆出 (JS 200 行帽按域分家)。
+// 1.8.159 升级为医生: 续命只信 timeupdate 且 currentTime 在推 (1.8.157
+// 铁律: playing/paused/progress 都会假 —— 死亡报告 15:08 案实锤假
+// playing 把 1.8.147 版 watchdog 喂饱, blob 起播挂 24.5 秒无人医, 专辑
+// 第二首就死); 数据齐 (readyState≥2) 5 秒不推进 = 挂起 → 当场
+// unlockPlay 重挂再试 (1.8.158 的 reblob 路), 连击两次封顶诚实暂停。
+// 慢轮询 (heal, 30s) 仍是兜底; 掐 pause 会伪装成用户暂停掐死循环, 不掐。
 "use strict";
-/* global logPlayback */
-/* exported playWithWatchdog */
+/* global logPlayback, unlockPlay, updatePlayButtons */
+/* exported playWithWatchdog, resetHangHealStreak */
+
+let hangHealStreak = 0;   // watchdog 医挂起连击 (真出声复位, 2 次封顶)
+
+function resetHangHealStreak() { hangHealStreak = 0; }
 
 function playWithWatchdog(audio) {
   const hangMs = Number(window.__PLAY_HANG_MS) || 5000;
   const promise = Promise.resolve(audio.play());
   let settled = false;
-  const aliveEvents = ["progress", "timeupdate", "waiting", "playing",
-                       "canplay", "loadstart", "durationchange",
-                       "loadedmetadata", "loadeddata"];
-  const onAlive = () => { if (!settled) arm(); };
+  let lastTime = -1;          // TU 推进判据: currentTime 真在走才续命
+  const onTick = () => {
+    if (settled) return;
+    if (audio.currentTime > lastTime + 0.01) { lastTime = audio.currentTime; arm(); }
+  };
   let timer = 0;
   function arm() {
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (settled) return;
-      if (audio.readyState < 2) { arm(); return; }   // 还在拉数据: 慢网不是挂起
-      logPlayback("play-hang", "play() 5 秒不落定且元素无动静");
+      if (audio.readyState < 2) { arm(); return; }   // 拉数据: 慢网不是挂起
+      if (lastTime >= 0) { arm(); return; }          // TU 推进过: 活着
+      logPlayback("play-hang", `第 ${hangHealStreak + 1} 医 (TU 未推)`);
+      if (hangHealStreak >= 2) {                     // 封顶: 诚实暂停留证
+        updatePlayButtons();
+        return;
+      }
+      hangHealStreak += 1;
+      unlockPlay().catch(() => updatePlayButtons());  // 当场医 (reblob/重挂)
     }, hangMs);
   }
-  for (const name of aliveEvents) audio.addEventListener(name, onAlive);
+  audio.addEventListener("timeupdate", onTick);
   arm();
   return promise.then(
     (value) => { settled = true; clearTimeout(timer); return value; },
     (error) => { settled = true; clearTimeout(timer); throw error; })
-    .finally(() => {
-      for (const name of aliveEvents) audio.removeEventListener(name, onAlive);
-    });
+    .finally(() => audio.removeEventListener("timeupdate", onTick));
 }

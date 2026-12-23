@@ -51,8 +51,10 @@ def test_music_play_hang_watchdog_wiring():
     # 挂起只留证不动元素: 掐 pause 会把挂起态伪装成「用户暂停」, 判定器
     # 的用户暂停闸会把自愈重试循环掐死 (会话空出来也不自动续播了)
     assert "audio.pause();" not in watchdog_js
-    assert 'logPlayback("play-hang", "play() 5 秒不落定且元素无动静");' \
-        in watchdog_js
+    # 1.8.159 升级: TU 推进判据 + 当场医 (假 playing 喂饱旧版实锤)
+    assert 'logPlayback("play-hang", `第 ${hangHealStreak + 1} 医 (TU 未推)`);' in watchdog_js
+    assert "unlockPlay().catch(() => updatePlayButtons());" in watchdog_js
+    assert "hangHealStreak >= 2" in watchdog_js
     assert 'logPlayback("play-hang"' in watchdog_js
     # 挂起窗参数可调 (E2E __PLAY_HANG_MS 调快), 生产默认 5 秒
     assert "Number(window.__PLAY_HANG_MS) || 5000" in watchdog_js
@@ -67,7 +69,7 @@ def test_music_play_hang_watchdog_wiring():
         < html.index("js/music-player-play-watchdog.js") \
         < html.index("js/music-player-heal.js") \
         < html.index("js/music-player-audio-events.js")
-    assert 'js/music-player-play-watchdog.js?v=1"' in html
+    assert 'js/music-player-play-watchdog.js?v=2"' in html
     assert 'js/music-player-heal.js?v=5"' in html
     # ③ 打点铺满: 播停键点按 (元素当时态进 detail) / 重挂 / 播完 / 元素错
     assert 'logPlayback("tap"' in queue_js
@@ -83,7 +85,7 @@ def test_music_play_hang_watchdog_wiring():
     # 早期错误安全: 显式 trackId=0/pos=-1 绕开 currentTrack (此时可能未定义)
     assert "logPlayback(kind, text.slice(0, 80), 0, -1);" in log_js
     # 本批升号 (内容变了, 缓存家法)
-    assert 'js/music-player-audio-events.js?v=29"' in html
+    assert 'js/music-player-audio-events.js?v=30"' in html
     assert 'js/music-playback-log.js?v=2"' in html
     assert 'js/music-player-boot.js?v=6"' in html
     assert 'js/music-player-persistence.js?v=8"' in html
@@ -198,7 +200,7 @@ def test_music_pad_stop_trusts_real_playback():
         < audio_js.index("lastTimeupdateAt = Date.now();")
     # heal 被拒补垫
     assert 'gapPadStart("被拒补垫");' in heal_js
-    assert 'js/music-player-audio-events.js?v=29"' in html
+    assert 'js/music-player-audio-events.js?v=30"' in html
     assert 'js/music-player-heal.js?v=5"' in html
 
 
@@ -230,7 +232,7 @@ def test_music_unlock_reblobs_and_thaw_resumes_ghost():
     # 域搬家: 兜底/重试住 heal (sources 头注前不再出现)
     assert "retryAfterNetworkDrop" not in sources_js.split("1.8.158")[0]
     html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
-    assert 'js/music-player-audio-events.js?v=29"' in html
+    assert 'js/music-player-audio-events.js?v=30"' in html
     assert 'js/music-player-sources.js?v=10"' in html
     assert 'js/music-player-heal.js?v=5"' in html
     assert 'js/music-player-thaw.js?v=3"' in html

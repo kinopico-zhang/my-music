@@ -160,7 +160,7 @@ def test_music_ghost_heal_during_playback_wiring():
     assert html.index("js/music-playback-log.js") \
         < html.index("js/music-player-audio-events.js")
     assert 'js/music-player-ghost-heal.js?v=2"' in html
-    assert 'js/music-player-audio-events.js?v=29"' in html
+    assert 'js/music-player-audio-events.js?v=30"' in html
 
 
 def test_music_visible_auto_resume_wiring():
@@ -189,9 +189,9 @@ def test_music_visible_auto_resume_wiring():
     # unlockPlay 从 audio-events 导出 (thaw 调它); 加载序: thaw 在后
     assert "startAudio, unlockPlay */" in audio_js
     assert html.index("js/music-player-thaw.js?v=3") \
-        > html.index("js/music-player-audio-events.js?v=29")
+        > html.index("js/music-player-audio-events.js?v=30")
     # 升号防中间态缓存 (audio-events v24 / thaw v1)
-    assert 'js/music-player-audio-events.js?v=29"' in html
+    assert 'js/music-player-audio-events.js?v=30"' in html
     assert 'js/music-player-thaw.js?v=3"' in html
 
 
@@ -221,7 +221,7 @@ def test_music_fake_ended_gate_wiring():
     # 判定本体 (handoff.js) + 升号 (1.8.152 再升: handoff v3)
     assert "function isFakeEnded(state) {" in handoff_js
     assert 'js/handoff.js?v=4"' in html
-    assert 'js/music-player-audio-events.js?v=29"' in html
+    assert 'js/music-player-audio-events.js?v=30"' in html
 
 
 def test_music_starved_pause_immediate_heal_wiring():
@@ -255,4 +255,4 @@ def test_music_starved_pause_immediate_heal_wiring():
     # 升号: heal v2 / handoff v3 / audio-events v26
     assert 'js/music-player-heal.js?v=5"' in html
     assert 'js/handoff.js?v=4"' in html
-    assert 'js/music-player-audio-events.js?v=29"' in html
+    assert 'js/music-player-audio-events.js?v=30"' in html

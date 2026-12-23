@@ -9,7 +9,7 @@
           gapPadStart, gapPadStop, ghostHeal, healStarvedPause, isFakeEnded,
           highlightActiveLyric, logPlayback, maybeHandoffEarly,
           maybeHealGhostPlayback, reblobCurrentSource, notePlaybackFailed,
-          reblobCurrentSource, notePlaybackFailed, notePlaybackSucceeded, playbackDuration, playWithWatchdog,
+          reblobCurrentSource, resetHangHealStreak, notePlaybackFailed, notePlaybackSucceeded, playbackDuration, playWithWatchdog,
           renderTimes, playQueue, playRecorded: writable, playerNext,
           rearmMediaSession, reportPlay, savePlayerState, savePlayerStateThrottled,
           updateMediaSession, scrubbing: writable, syncPositionState, updatePlayButtons */
@@ -25,8 +25,7 @@ let lastInterruptAt = 0;      // 打断认出的时刻 (1.8.145 遥测: 复活�
 let fakeEndedStreak = 0;      // 本曲连续假 ended 次数 (1.8.151 重挂防死循环)
 
 function startAudio() {
-  // 1.8.86 幽灵探针在起播入口: 自称在播但 timeupdate 停更超 5 秒 = 会话
-  // 早被夺走/页面冻过, 裸 play() 只会假成功没声 —— 直接重挂, 全入口盖住。
+  // 1.8.86 幽灵探针: 自称在播但 TU 停更超 5 秒 = 裸 play() 假成功, 直接重挂。
   if (playInterrupted ||
       (!audioElement().paused && Date.now() - lastTimeupdateAt > 5000)) {
     return unlockPlay();
@@ -102,6 +101,7 @@ function bindPlayerAudioEvents(audio) {
   // timeupdate 每拍照旧过判定 (出声路的快驱动)。
 
   audio.addEventListener("playing", () => {
+    resetHangHealStreak();  // 1.8.159 真出声了: watchdog 医挂连击复位
     fakeEndedStreak = 0;   // 假 ended 连击复位 (1.8.151 出声=网络活了)
     rearmMediaSession();   // 1.8.70 iOS 认出声那刻的键位, 重挂 (幂等)
     if (lastInterruptAt) {   // 1.8.145 打断复活: 带上死了多久 (遥测闭环)
