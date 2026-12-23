@@ -10,6 +10,14 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.168", date="2026-12-23", items=[
+    ChangelogItem(kind="修复", text="修了「第一首放完接不上第二首」: 一首"
+                                   "放完切歌那下偶发起不来, 我把重试排了"
+                                   "个 3 秒闹钟 —— 可后台没声音时系统把闹"
+                                   "钟也冻了, 永远不响; 现在出错当场先重"
+                                   "接一把 (趁切歌余温), 闹钟只做备份, 回"
+                                   "前台也能救"),
+]),
     ChangelogVersion(version="1.8.167", date="2026-12-23", items=[
     ChangelogItem(kind="修复", text="修了重写后「连播放键都点不动」: 系统"
                                    "缓存咬着旧版组件跟新版混跑, 旧代码调"

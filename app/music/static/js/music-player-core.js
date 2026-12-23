@@ -88,7 +88,9 @@ function pauseAudio() {
   audio.pause();
 }
 
-/** 出错 (audio error 事件调): 一件事 —— 3 秒后重试一次, 再坏就停。 */
+/** 出错 (audio error 事件调): 当场重挂一发 (趁切歌余温 —— iOS 后台
+    无音频时 timer 会冻死, 3 秒后的重试永远不触发, 19:54 案死寂实锤),
+    3 秒后再兜一发, 都坏就诚实停。error = 元素拒播态, 重试走重挂路。 */
 function notePlaybackFailed() {
   const audio = audioElement();
   logPlayback("element-error",
@@ -98,10 +100,12 @@ function notePlaybackFailed() {
     return;
   }
   retried = true;
+  playInterrupted = true;                  // 立旗: 回前台恢复也能救
+  unlockPlay().catch(() => updatePlayButtons());   // 立即一发 (timer 会冻)
   clearTimeout(retryTimer);
   retryTimer = setTimeout(() => {
     retryTimer = 0;
-    startAudio().catch(() => updatePlayButtons());
+    unlockPlay().catch(() => updatePlayButtons()); // 冻不死就再兜一发
   }, 3000);
 }
 
