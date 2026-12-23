@@ -10,6 +10,13 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.171", date="2026-12-23", items=[
+    ChangelogItem(kind="修复", text="修了「放完一首就没了」: 提前换歌的"
+                                   "时机窗定得太窄, 后台时系统一秒才报"
+                                   "一次进度, 窗口被整拍跳过, 换歌落到"
+                                   "「声音已停」的死路上被锁 —— 窗口放宽"
+                                   "到能稳接一拍, 换歌永远趁声音还在"),
+]),
     ChangelogVersion(version="1.8.170", date="2026-12-23", items=[
     ChangelogItem(kind="修复", text="找到连播断在第二首的最后一环: 系统"
                                    "解码偶发把一首 114 秒的歌在 26 秒就"

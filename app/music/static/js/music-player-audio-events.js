@@ -60,14 +60,15 @@ function bindPlayerAudioEvents(audio) {
     lastKnownTime = audio.currentTime;
     savePlayerStateThrottled();        // 出声就存档
     prefetchNextTrack();               // 深度预取: 保持未来 60s 在本地
-    // 趁还响着提前切 (1.8.169 极简版): 后台换歌那一瞬 iOS 锁 play
-    // (数据在本地也拒, error 4 = 拒绝回执) —— 剩 0.35 秒且下一首
-    // objectURL 就位时提前换, 通道不空窗锁不住 (1.8.166 拆机器拆过头,
-    // 这 6 行是绕锁的正解不是补丁)
+    // 趁还响着提前切: 后台换歌那一瞬 iOS 锁 play (数据在本地也拒,
+    // error 4 = 拒绝回执) —— 剩最后一点时提前换, 通道不空窗锁不住。
+    // 1.8.170 窗 0.35→1.2: iOS 后台 timeupdate 节流后一秒才一拍,
+    // 0.35 的窗被整拍跳过 (20:18 案: 窗口错过 → ended 路 → 通道死
+    // → 切歌全拒); 1.2 秒稳吃一拍, 代价是歌尾多裁一点。
     if (document.hidden && !scrubbing && playQueue
         && playQueue.repeat !== "one") {
       const total = playbackDuration();
-      if (total > 0 && total - audio.currentTime < 0.35
+      if (total > 0 && total - audio.currentTime < 1.2
           && total - audio.currentTime > 0) {
         playerNext(true);
       }
