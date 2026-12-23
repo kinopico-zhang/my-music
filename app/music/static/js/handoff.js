@@ -23,8 +23,10 @@ const HANDOFF_NET_SLOW_WINDOW_S = 6;
 const HANDOFF_RESET_MARGIN_S = 0.5;
 /** 假 ended 容差: 结束时进度离库时长不到这数 = 真播完。 */
 const FAKE_END_TOLERANCE_S = 5;
-/** 短曲不判假 ended: iOS 常把短曲提前几秒收尾, 属正常 (20s 曲收在 14s)。 */
-const FAKE_END_MIN_TRACK_S = 60;
+/** 短曲不判假 ended: iOS 常把短曲提前几秒收尾, 属正常 (20s 曲收在 14s)。
+    1.8.165 60→30: 41.6s 的「Opening」元素时长谎报 26.6 提前 ended
+    (17:29 案实锤, 差 15 秒), 60 的盲区正好放过它。 */
+const FAKE_END_MIN_TRACK_S = 30;
 /** 同曲连续假 ended 次数上限: 重挂后又立刻假 = 网络真死, 停手等用户。 */
 const FAKE_END_MAX_STREAK = 3;
 /** 饥饿容差: 进度贴着已缓冲末尾 (半秒内) = 缓冲耗尽, 不是被抢声。 */
