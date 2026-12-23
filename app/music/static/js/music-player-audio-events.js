@@ -17,6 +17,8 @@
 
 let lastKnownTime = 0;    // 最后推进位置 (死亡报告观测用)
 let endedRetries = 0;    // 提前 ended 的重挂次数 (出声复位; 2 次后放行切歌)
+let lastTick = 0;       // 上拍位置 (wrap 判定: from > 3 且 to < 1.5)
+let manualSeekAt = 0;   // 最近一次手动 seek (拖条不算播完跳回)
 
 /** 换源了 (换曲/缓存升级): 状态旗复位。 */
 function noteAudioSourceChanged() {
@@ -49,6 +51,26 @@ function bindPlayerAudioEvents(audio) {
     logPlayback("interrupt", "pause-unowned");
     updateMediaSession();              // iOS 交出会话后可能丢键位, 重申
   });
+  // 1.8.172 loop 跳回 = 切歌信号 (Andy Yeung 正解): loop=true 永不自然
+  // 结束 (ended 会关会话且后台拒重开); 播到尾浏览器跳回 0 发 seeking —
+  // 同一事件里完成切歌 (不用 timer, 后台 timer 会延迟)
+  audio.addEventListener("seeking", () => {
+    const from = lastTick;
+    const to = audio.currentTime;
+    const wrapped = from > 3 && to < 1.5 && from - to > 2
+      && Date.now() - manualSeekAt > 3000;   // 3 秒内拖过条: 是人拖的
+    if (!wrapped) return;
+    if (playQueue && playQueue.repeat === "one") {
+      playRecorded = false;      // 单曲循环每圈算一遍 (loop 自己跳)
+      return;
+    }
+    logPlayback("wrap", `#${currentTrack ? currentTrack.track_id : 0} loop 跳回切歌`);
+    audio.pause();               // 先 pause 再换源 (pause 不关会话)
+    playerNext(true);
+  });
+  audio.addEventListener("seeked", () => {   // 标记手动 seek (拖条)
+    if (scrubbing) manualSeekAt = Date.now();
+  });
   audio.addEventListener("loadedmetadata", () => {
     renderTimes(audio.currentTime, playbackDuration());
     syncPositionState();
@@ -57,22 +79,11 @@ function bindPlayerAudioEvents(audio) {
     audio.addEventListener(eventName, syncPositionState);
   }
   audio.addEventListener("timeupdate", () => {
+    lastTick = audio.currentTime;
     lastKnownTime = audio.currentTime;
     savePlayerStateThrottled();        // 出声就存档
     prefetchNextTrack();               // 深度预取: 保持未来 60s 在本地
-    // 趁还响着提前切: 后台换歌那一瞬 iOS 锁 play (数据在本地也拒,
-    // error 4 = 拒绝回执) —— 剩最后一点时提前换, 通道不空窗锁不住。
-    // 1.8.170 窗 0.35→1.2: iOS 后台 timeupdate 节流后一秒才一拍,
-    // 0.35 的窗被整拍跳过 (20:18 案: 窗口错过 → ended 路 → 通道死
-    // → 切歌全拒); 1.2 秒稳吃一拍, 代价是歌尾多裁一点。
-    if (document.hidden && !scrubbing && playQueue
-        && playQueue.repeat !== "one") {
-      const total = playbackDuration();
-      if (total > 0 && total - audio.currentTime < 1.2
-          && total - audio.currentTime > 0) {
-        playerNext(true);
-      }
-    }
+    // 1.8.172: 切歌信号 = loop 跳回 (下方 wrap 监听), 不再赌拍距
     const total = playbackDuration();
     const progress = total > 0
       ? Math.min(1, Math.max(0, audio.currentTime / total)) : 0;

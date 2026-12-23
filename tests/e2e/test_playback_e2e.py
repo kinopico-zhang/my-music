@@ -178,12 +178,16 @@ def test_track_plays_to_end_before_switch(e2e_server, e2e_browser):
     ended 时刻 pos 必须贴到库长 (前台零裁切口径); CDP 藏页再验后台
     handoff 的慢窗也只许裁尾 3 秒 (库时长优先后基准不翻脸)。"""
     page = _open_player(e2e_server, e2e_browser)
-    page.evaluate("""() => {   // 自然播完的 pause 在换源前 (cur 完整);
-      // ended 事件到达时元素已被切歌换源复位 (cur=0) —— 读 ended 不可靠
+    page.evaluate("""() => {   // 1.8.172 loop 模式: 切歌信号 = loop 跳回
+      // (seeking 事件, from > 3 → to < 1.5); ended 永不来 (loop 不结束)
       window.__endedPos = -1;
+      let lastTick = 0;
       const a = document.getElementById('audio');
-      a.addEventListener('pause', () => {
-        if (a.currentTime > 0) window.__endedPos = a.currentTime;
+      a.addEventListener('timeupdate', () => { lastTick = a.currentTime; });
+      a.addEventListener('seeking', () => {
+        if (lastTick > 3 && a.currentTime < 1.5 && lastTick - a.currentTime > 2) {
+          window.__endedPos = lastTick;   // 跳回前的最后位置 = 播完位置
+        }
       });
     }""")
     # playerStart 建队列开播 (连播要队列; loadTrack 单曲装没有下一首)

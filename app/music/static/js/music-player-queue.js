@@ -111,6 +111,8 @@ async function loadTrack(track, autoplay, startTime = 0) {
   if (prefetchedURL) prefetched = null;    // 占位交给 audio, 别再 revoke
   else discardPrefetch();                  // 其余情况旧预取作废
   resetHealState();   // 1.8.166 换曲: 重试/打断旗复位 (core)
+  audio.loop = true;  // 1.8.172 永不自然结束 (ended 关会话, 后台拒重开
+  //  = error 4 的 WebKit 官方解释; loop 只跳回不结束, 会话永不关)
   renderPlayerChrome();
   // 队列没开着就不整页重铺 (翻开时会现铺) —— innerHTML 大重建在主线程,
   // 切歌那一拍挤上去, 封面 3D 落定的动画跟着掉帧 (1.8.61 修「切歌很卡」)
