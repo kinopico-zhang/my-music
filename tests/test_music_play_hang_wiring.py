@@ -133,7 +133,7 @@ def test_music_network_retry_runs_in_background():
     # 快慢两档 + 出声清零
     assert "networkRetryAttempts === 0 ? 3000 : 15000" in sources_js
     assert "networkRetryAttempts = 0;      // 1.8.153 出声了" in sources_js
-    assert 'js/music-player-sources.js?v=8"' in html
+    assert 'js/music-player-sources.js?v=9"' in html
 
 
 def test_music_boot_log_carries_player_version():

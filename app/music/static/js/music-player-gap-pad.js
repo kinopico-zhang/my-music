@@ -8,7 +8,7 @@
 // (被拒不退步, 与无垫现状等价)。
 "use strict";
 /* global logPlayback */
-/* exported gapPadStart, gapPadStop */
+/* exported gapPadStart, gapPadStop, gapPadInfo */
 
 let padEl = null;
 let padUrl = "";
@@ -62,4 +62,10 @@ function gapPadStop() {
   if (!padEl || padEl.paused) return;
   padEl.pause();
   logPlayback("pad-stop", "新声已起或到时");
+}
+
+
+/** 垫片当前状态 (死亡报告用, 只读)。 */
+function gapPadInfo() {
+  return padEl ? { on: !padEl.paused } : null;
 }

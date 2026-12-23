@@ -12,14 +12,14 @@
 // 回 app 点播放, 1.8.71 的解锁还在)。
 // 1.8.87 断网连播两刀: ① 补刀换源把起播意图带进换源自己下达; ② error
 // 一律不跳歌 (1.8.96 用户点名「跳过是用户才能定的」), 缓存救不回转挂起重试。
-// 1.8.153 挂起重试撤「不在前台不动手」闸 (切歌空窗冻死案): 断流续播是
-// 「正在播的歌接上」不是「自己开声」, 后台照样重试; 真有别的 app 占着
-// 会话, play 被系统拒 (iOS 挡着抢不动), 无害。首试 3 秒快续播, 退避 15 秒。
+// 1.8.153 挂起重试撤「不在前台不动手」闸: 断流续播≠自己开声, 后台照样
+// 重试 (别的 app 占会话时 play 被拒, 无害); 首试 3 秒, 退避 15 秒。
 // 1.8.122 缓存真查: localBlobFor 撞「索引有、字节没」当场出账 (行图标翻),
 // 不等下趟对账 —— Safari 会随机清缓存, 「已下载」以真有没有为准。
 "use strict";
-/* global audioElement, autoCache, autoCacheEnabled, currentTrack,
-          downloads, downloadsEnabled, gapPadStart, noteAudioSourceChanged, startAudio, toast */
+/* global audioElement, autoCache, autoCacheEnabled, currentTrack, logPlayback,
+          downloads, downloadsEnabled, gapPadStart, noteAudioSourceChanged,
+          startAudio, toast */
 /* exported discardNetworkRetry, directStreamURL, loadSequence,
             notePlaybackFailed, notePlaybackSucceeded, pendingNetworkRetry,
             playerUpgradeDownloadedSource, playingObjectURL,
@@ -30,7 +30,7 @@ let loadSequence = 0;        // 换源解析的过站号: 快速连切, 旧的�
 let pendingNetworkRetry = false;  // 断网挂起 (1.8.87 ②): 歌/位置原地不动, 等信号自动接着放
 let networkRetryTimer = 0;        // 挂起期间的一次性重试计时 (iOS 冻结没声的页面, 多半靠回前台兜)
 let networkRetryAttempts = 0;     // 1.8.153 挂起连击: 首试 3 秒, 之后退避 15 秒 (出声复位)
-let networkRetryToasted = false;  // 一次断网只提一声 (出声/换曲重置)
+let networkRetryToasted = false;  // 一次断网只提一声
 let lastRecoverAt = 0;            // 上次缓存救回出手打点: 刚救回又挂 (缓存字节烂) 转挂起, 不原地转圈
 
 /** 下载能力在线且这首歌已手动下载? (调用可能早于下载模块加载 —— boot
@@ -124,9 +124,8 @@ function notePlaybackFailed() {
   else armNetworkRetry();
 }
 
-/** 失败兜底 (1.8.76 第三刀): 当前曲先问本地字节 (流挂了, 缓存里可能有
-    整曲), 有就原位置接着放; 没有就转挂起等信号 —— 1.8.76~1.8.95 救不回
-    强续跳歌那套 1.8.96 撤了, 跳过是用户才能定的。 */
+/** 失败兜底 (1.8.76): 当前曲先问本地字节, 有就原位置接着放; 没有转
+    挂起等信号 (救不回强续跳歌那套 1.8.96 撤了, 跳过是用户才能定的)。 */
 async function recoverFailedPlayback() {
   const track = currentTrack;
   if (!track) return;
@@ -139,6 +138,7 @@ async function recoverFailedPlayback() {
     return;
   }
   lastRecoverAt = Date.now();   // 出手打点: 挂了又立刻挂, notePlaybackFailed 转挂起
+  logPlayback("recover", `#${track.track_id} 缓存救回 @${Math.round(at)}s`);
   const audio = audioElement();
   const source = URL.createObjectURL(blob);
   if (playingObjectURL) URL.revokeObjectURL(playingObjectURL);
@@ -151,10 +151,10 @@ async function recoverFailedPlayback() {
   startAudio().catch(() => {});
 }
 
-/** 挂起重试: 缓存里有换缓存源, 没有再拉流 (startAudio 自带重挂解锁);
-    还断就再来 (计时节流)。绝不跳歌。 */
+/** 挂起重试: 缓存有换缓存源, 没有再拉流; 还断就再来 (节流)。绝不跳歌。 */
 function retryAfterNetworkDrop() {
   discardNetworkRetry();
+  logPlayback("network-retry", currentTrack ? `#${currentTrack.track_id}` : "");
   if (!currentTrack) return;
   if (trackLocalCached(currentTrack.track_id)) {
     recoverFailedPlayback();

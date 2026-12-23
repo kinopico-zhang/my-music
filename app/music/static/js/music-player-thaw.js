@@ -11,12 +11,13 @@
 // 不误续) 且元素确实停着 → 同源重挂续播。1.8.83 撤的是「打断一落地就排
 // 小步重试抢别的 app 声音」, 这里人都回 app 了, 不算抢。
 "use strict";
-/* global audioElement, currentTrack, logPlayback, pauseAudio,
+/* global audioElement, currentTrack, logPlayback, pauseAudio, sendDeathReport,
           playInterrupted, unlockPlay, updatePlayButtons, lastTimeupdateAt */
 
 document.addEventListener("visibilitychange", () => {
   const audio = audioElement();
   if (document.visibilityState !== "visible") return;
+  sendDeathReport();   // 1.8.156 死亡报告: 回前台这刻把死时现场全量报上来
   if (!audio.paused && Date.now() - lastTimeupdateAt > 30000) {
     logPlayback("unfreeze", "回前台把幽灵播放归位成诚实暂停");
     pauseAudio();

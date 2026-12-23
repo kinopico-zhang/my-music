@@ -133,6 +133,8 @@ async function loadTrack(track, autoplay, startTime = 0) {
   // ≠在播), 没人再把播放下达回来 = 歌对了却永远停在暂停态 (开车断网
   // 连播断的根) —— 换完源由补刀自己重启。
   const source = prefetchedURL || directStreamURL(track.track_id);
+  logPlayback("switch", `→ #${track.track_id} ${prefetchedURL ? "blob" : "net"}`
+    + `${autoplay ? " auto" : ""}`);   // 1.8.156 切歌留痕 (之前无痕)
   playingObjectURL = prefetchedURL;   // blob 源记账 (换曲时 revoke)
   audio.src = source;
   if (!prefetchedURL && trackLocalCached(track.track_id)) {

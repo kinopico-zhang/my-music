@@ -187,11 +187,11 @@ def test_music_visible_auto_resume_wiring():
     assert "scheduleInterruptResume" not in thaw_js
     # unlockPlay 从 audio-events 导出 (thaw 调它); 加载序: thaw 在后
     assert "startAudio, unlockPlay */" in audio_js
-    assert html.index("js/music-player-thaw.js?v=1") \
+    assert html.index("js/music-player-thaw.js?v=2") \
         > html.index("js/music-player-audio-events.js?v=27")
     # 升号防中间态缓存 (audio-events v24 / thaw v1)
     assert 'js/music-player-audio-events.js?v=27"' in html
-    assert 'js/music-player-thaw.js?v=1"' in html
+    assert 'js/music-player-thaw.js?v=2"' in html
 
 
 def test_music_fake_ended_gate_wiring():
