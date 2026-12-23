@@ -19,9 +19,11 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
   sendDeathReport();   // 1.8.156 死亡报告: 回前台这刻把死时现场全量报上来
   if (!audio.paused && Date.now() - lastTimeupdateAt > 30000) {
+    // 归位成诚实暂停 (pauseAudio 幽灵分支顺手立打断旗) 后不收手 —— 落到
+    // auto-resume 自动续: 冻死归来的幽灵 (非用户纠正) 用户要的是「回来
+    // 就响」(1.8.158 死亡报告: 幽灵态 paused=false 曾挡住 auto-resume)
     logPlayback("unfreeze", "回前台把幽灵播放归位成诚实暂停");
     pauseAudio();
-    return;                    // 归位成暂停就完事: 幽灵态用户刚纠正过
   }
   if (playInterrupted && audio.paused && currentTrack) {
     logPlayback("auto-resume", "回前台续播被打断的歌");

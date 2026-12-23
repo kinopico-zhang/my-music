@@ -131,7 +131,7 @@ def test_music_ghost_heal_during_playback_wiring():
     assert audio_js.index("lastTimeupdateAt = Date.now();") \
         < audio_js.index("maybeHealGhostPlayback();")
     # 医法 = 打断解锁路 (load 重挂 + 进度放回), 医果打点 (成功/被拒不硬抢)
-    assert "playInterrupted = true;         // 医的也是打断解锁路" in audio_js
+    assert "playInterrupted = true;" in audio_js   # 1.8.158 起注释精简, 旗照立
     assert 'unlockPlay().then(() => logPlayback("heal-ok"' in heal_driver_js
     assert 'logPlayback("heal-rejected"' in heal_driver_js
     # 医失败不留僵尸: 界面按钮同步成诚实暂停
@@ -160,7 +160,7 @@ def test_music_ghost_heal_during_playback_wiring():
     assert html.index("js/music-playback-log.js") \
         < html.index("js/music-player-audio-events.js")
     assert 'js/music-player-ghost-heal.js?v=2"' in html
-    assert 'js/music-player-audio-events.js?v=28"' in html
+    assert 'js/music-player-audio-events.js?v=29"' in html
 
 
 def test_music_visible_auto_resume_wiring():
@@ -179,7 +179,8 @@ def test_music_visible_auto_resume_wiring():
     html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
     # 回前台钩子 (1.8.149 起住 thaw.js): visible 先判幽灵归位 (带 return),
     # 再判打断旗自动续播
-    assert "pauseAudio();\n    return;" in thaw_js
+    # 1.8.158 归位后不再 return —— 落到 auto-resume (冻死幽灵「回来就响」)
+    assert "pauseAudio();\n  }" in thaw_js
     assert "if (playInterrupted && audio.paused && currentTrack) {" in thaw_js
     assert 'logPlayback("auto-resume"' in thaw_js
     assert "unlockPlay().catch(() => updatePlayButtons());" in thaw_js
@@ -187,11 +188,11 @@ def test_music_visible_auto_resume_wiring():
     assert "scheduleInterruptResume" not in thaw_js
     # unlockPlay 从 audio-events 导出 (thaw 调它); 加载序: thaw 在后
     assert "startAudio, unlockPlay */" in audio_js
-    assert html.index("js/music-player-thaw.js?v=2") \
-        > html.index("js/music-player-audio-events.js?v=28")
+    assert html.index("js/music-player-thaw.js?v=3") \
+        > html.index("js/music-player-audio-events.js?v=29")
     # 升号防中间态缓存 (audio-events v24 / thaw v1)
-    assert 'js/music-player-audio-events.js?v=28"' in html
-    assert 'js/music-player-thaw.js?v=2"' in html
+    assert 'js/music-player-audio-events.js?v=29"' in html
+    assert 'js/music-player-thaw.js?v=3"' in html
 
 
 def test_music_fake_ended_gate_wiring():
@@ -220,7 +221,7 @@ def test_music_fake_ended_gate_wiring():
     # 判定本体 (handoff.js) + 升号 (1.8.152 再升: handoff v3)
     assert "function isFakeEnded(state) {" in handoff_js
     assert 'js/handoff.js?v=4"' in html
-    assert 'js/music-player-audio-events.js?v=28"' in html
+    assert 'js/music-player-audio-events.js?v=29"' in html
 
 
 def test_music_starved_pause_immediate_heal_wiring():
@@ -252,6 +253,6 @@ def test_music_starved_pause_immediate_heal_wiring():
     assert "function isStarvedPause(state) {" in handoff_js
     assert "const STARVED_TOLERANCE_S = 0.5;" in handoff_js
     # 升号: heal v2 / handoff v3 / audio-events v26
-    assert 'js/music-player-heal.js?v=4"' in html
+    assert 'js/music-player-heal.js?v=5"' in html
     assert 'js/handoff.js?v=4"' in html
-    assert 'js/music-player-audio-events.js?v=28"' in html
+    assert 'js/music-player-audio-events.js?v=29"' in html

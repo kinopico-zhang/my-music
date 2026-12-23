@@ -131,12 +131,13 @@ def test_death_report_client_wiring():
                                          ).read_text(encoding="utf-8")
     # 盲点打点: 切歌/缓存救回/重试出手
     assert 'logPlayback("switch"' in queue_js
-    assert 'logPlayback("recover"' in sources_js
-    assert 'logPlayback("network-retry"' in sources_js
+    heal_js = (static / "js" / "music-player-heal.js").read_text(encoding="utf-8")
+    assert 'logPlayback("recover"' in heal_js
+    assert 'logPlayback("network-retry"' in heal_js
     # 升号: death-report v1 / thaw v2 / queue v7 / sources v9 / gap-pad v2
     assert 'js/music-player-death-report.js?v=1"' in html
-    assert 'js/music-player-thaw.js?v=2"' in html
+    assert 'js/music-player-thaw.js?v=3"' in html
     assert 'js/player-queue.js?v=7"' in html
-    assert 'js/music-player-sources.js?v=9"' in html
+    assert 'js/music-player-sources.js?v=10"' in html
     assert 'js/music-player-gap-pad.js?v=2"' in html
     assert len(re.findall(r'<script src=', html)) >= 80

@@ -9,6 +9,16 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.158", date="2026-12-23", items=[
+    ChangelogItem(kind="修复", text="死亡报告又抓两个真凶: 换歌后的自动"
+                                   "修复里, 重挂那步会把缓存直读的歌打残"
+                                   "(系统对这类地址重挂一次坏一次, 越修越"
+                                   "死) —— 现在改为重新取一份新地址换上;"
+                                   "另一头, 「回应用有时自动继续有时不继"
+                                   "续」是因为假播放状态挡住了续播判定 —"
+                                   "— 现在回来先归位再自动接上, 冻死了也"
+                                   "是回来就响。"),
+]),
     ChangelogVersion(version="1.8.157", date="2026-12-23", items=[
     ChangelogItem(kind="修复", text="死亡报告抓到真凶: 换歌后系统会误报"
                                    "「开始播放了」, 应用信了就把垫着的静"

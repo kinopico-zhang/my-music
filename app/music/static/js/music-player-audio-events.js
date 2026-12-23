@@ -1,20 +1,15 @@
-// music-player-audio-events — My Music 播放器 audio 元素事件 (出声计数/进度/播完切歌/兜底存档)。
-// 拆自 music-player.js (结构化重构: 按逻辑再切一刀, 前半按钮事件留在 music-player-events)。
-// 1.8.70 起播重挂锁屏键位; 1.8.71 统一起播/暂停入口; 1.8.78 打断自动
-// 续播, 1.8.83 撤 (抢别的 app 声音)。
-// 1.8.84-86 会话被夺三副面孔都修; 1.8.124 出声计数走补报队列, 离线不缺账。
-// 1.8.145 幽灵自愈挪进出声路本体 (判定/驱动住 music-player-heal); 打断
-// 打点走 music-playback-log。1.8.147 (play() 挂起全静默案): 看门狗
-// (music-player-play-watchdog) + 慢轮询第二驱动 + 全事件打点。
-// 1.8.155 空窗静音垫 (gap-pad): unlockPlay/接力/error 起垫, playing 撤。
-// 1.8.151 假 ended 闸: 流断被 Safari 误报播完, 库时长判真假, 假的
-// 不切歌同源重挂 (判定住 handoff.js, 1.8.149 回前台钩子住 thaw.js)。
+// music-player-audio-events — audio 元素事件 (出声计数/进度/播完切歌/兜底存档); 按钮事件在 music-player-events。
+// 1.8.70 起播重挂键位; 1.8.71 起播/暂停统一入口; 1.8.84-86 会话被夺
+// 三面孔; 1.8.145 幽灵自愈 (判定/驱动住 heal)。1.8.147 (play 挂起案):
+// 看门狗 + 慢轮询 + 全事件打点。1.8.151 假 ended 闸 (handoff.js);
+// 1.8.155 空窗静音垫 (gap-pad); 1.8.158 unlockPlay 的 blob 重造
+// (reblob, 判住 sources): iOS 上 blob 经 load() 会打残。
 "use strict";
 /* global $, audioElement, bindScrubber, enhanceSliderTouch, currentTrack,
           gapPadStart, gapPadStop, ghostHeal, healStarvedPause, isFakeEnded,
-          highlightActiveLyric, logPlayback, maybeHandoffEarly, maybeHealGhostPlayback,
-          notePlaybackFailed,
-          notePlaybackSucceeded, playbackDuration, playWithWatchdog,
+          highlightActiveLyric, logPlayback, maybeHandoffEarly,
+          maybeHealGhostPlayback, reblobCurrentSource, notePlaybackFailed,
+          reblobCurrentSource, notePlaybackFailed, notePlaybackSucceeded, playbackDuration, playWithWatchdog,
           renderTimes, playQueue, playRecorded: writable, playerNext,
           rearmMediaSession, reportPlay, savePlayerState, savePlayerStateThrottled,
           updateMediaSession, scrubbing: writable, syncPositionState, updatePlayButtons */
@@ -30,15 +25,15 @@ let lastInterruptAt = 0;      // 打断认出的时刻 (1.8.145 遥测: 复活�
 let fakeEndedStreak = 0;      // 本曲连续假 ended 次数 (1.8.151 重挂防死循环)
 
 function startAudio() {
-  // 1.8.86 幽灵探针在起播入口本体: 自称在播但 timeupdate 停更超 5 秒 =
-  // 会话早被夺走/页面冻过, 裸 play() 只会假成功没声 —— 直接重挂, 全入口盖住。
+  // 1.8.86 幽灵探针在起播入口: 自称在播但 timeupdate 停更超 5 秒 = 会话
+  // 早被夺走/页面冻过, 裸 play() 只会假成功没声 —— 直接重挂, 全入口盖住。
   if (playInterrupted ||
       (!audioElement().paused && Date.now() - lastTimeupdateAt > 5000)) {
     return unlockPlay();
   }
   // 1.8.84 裸 play() 被拒 (AbortError 除外 —— 换源/暂停的正常接力): 元素
-  // 被掐进拒播态而打断旗没立上 —— 当被打断重挂再试一把, 再拒照实抛。
-  // 只在明确起播请求后兜, 绝不自己开声 (1.8.83 撤自动续播的规矩不破)。
+  // 被掐进拒播态而旗没立上 —— 当被打断重挂再试一把, 再拒照实抛; 只在
+  // 明确起播请求后兜, 绝不自己开声 (1.8.83 规矩不破)。
   return playWithWatchdog(audioElement()).catch((error) => {
     if (error && error.name === "AbortError") throw error;
     playInterrupted = true;
@@ -47,15 +42,20 @@ function startAudio() {
 }
 
 /** 打断解锁 (1.8.71): 被打断后 iOS 把 audio 掐进「拒播」态, 裸 play() 被
-    拒或挂起 —— 同源 load() 重挂才肯走; 进度放回要过闸 (load 前读时长)。 */
-function unlockPlay() {
-  gapPadStart("重挂空窗");   // 1.8.155 load 空窗垫 (被拒不退步)
+    拒或挂起 —— 重挂才肯走; 进度放回要过闸 (重挂前读时长)。blob 源走
+    reblobCurrentSource 重造 URL (1.8.158: iOS 上 blob 经 load() 会打残)。 */
+async function unlockPlay() {
+  gapPadStart("重挂空窗");   // 1.8.155 重挂空窗垫 (被拒不退步)
   const audio = audioElement();
   const at = audio.currentTime;
   const resumable = at > 0 && isFinite(audio.duration) && at < audio.duration - 1;
-  playInterrupted = true;         // 医的也是打断解锁路: load() 重挂 + 进度放回
-  logPlayback("unlock", `同源重挂 @${Math.round(at)}s`);
-  audio.load();
+  playInterrupted = true;
+  if (audio.src.startsWith("blob:") && await reblobCurrentSource()) {
+    logPlayback("unlock", `blob 重造 @${Math.round(at)}s`);
+  } else {
+    logPlayback("unlock", `同源重挂 @${Math.round(at)}s`);
+    audio.load();
+  }
   if (resumable) audio.currentTime = at;
   return playWithWatchdog(audio).then((result) => {
     playInterrupted = false;   // 出声在望, 打断态正式销

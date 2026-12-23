@@ -43,7 +43,10 @@ def test_music_switch_keeps_playback_state():
     assert queue_js.count("noteAudioSourceChanged();") == 1
     sources_js = (MUSIC_STATIC / "js" / "music-player-sources.js").read_text(
         encoding="utf-8")
-    assert sources_js.count("noteAudioSourceChanged();") == 2
+    heal_js = (MUSIC_STATIC / "js" / "music-player-heal.js").read_text(
+        encoding="utf-8")   # 1.8.158 失败兜底/重试域住 heal
+    assert sources_js.count("noteAudioSourceChanged();") \
+        + heal_js.count("noteAudioSourceChanged();") == 3   # 1.8.158 + reblob 一处
     # 1.8.73 打断解锁补两道闸 (用户实报「在线的放不了, 下载过的能播」):
     # 换源自带的补刀 pause 不算打断; 解锁 seek 只在位置对得上当前源
     # 时长时放行 —— 陈值进度 seek 进不存在的位置 = 流媒体无声卡死
@@ -100,6 +103,8 @@ def test_music_autoplay_recovery_wiring():
         encoding="utf-8")
     sources_js = (MUSIC_STATIC / "js" / "music-player-sources.js").read_text(
         encoding="utf-8")
+    heal_js = (MUSIC_STATIC / "js" / "music-player-heal.js").read_text(
+        encoding="utf-8")   # 1.8.158 失败兜底/重试域住 heal
     audio_js = (MUSIC_STATIC / "js" / "music-player-audio-events.js").read_text(
         encoding="utf-8")
     # ① 连播跳过播不了的 (与 playerStart 的 advanceToPlayable 同款循环)
@@ -108,10 +113,10 @@ def test_music_autoplay_recovery_wiring():
     # ② error 兜底: 救回/挂起都在 sources, 出声 (playing) 销挂起
     assert "if (currentTrack) notePlaybackFailed();" in audio_js
     assert "notePlaybackSucceeded();" in audio_js
-    assert "recoverFailedPlayback();" in sources_js
-    assert "playerNext(" not in sources_js          # 1.8.96 救不回不跳歌: 挂起重试
-    assert "playFailStreak" not in sources_js       # 连挂计数/强续封顶退役
-    assert "Math.min(at, track.duration_seconds - 1)" in sources_js  # 原位置接上
+    assert "recoverFailedPlayback();" in heal_js
+    assert "playerNext(" not in heal_js          # 1.8.96 救不回不跳歌: 挂起重试
+    assert "playFailStreak" not in heal_js       # 连挂计数/强续封顶退役
+    assert "Math.min(at, track.duration_seconds - 1)" in heal_js  # 原位置接上
     # ③ 源同步落定: loadTrack 不再 await, 本地有货补刀换 blob
     # (1.8.87 ① 补刀带上起播意图 —— 见 test_music_offline_transition_wiring)
     assert "await resolveTrackSource" not in queue_js
@@ -120,9 +125,10 @@ def test_music_autoplay_recovery_wiring():
     assert "playerUpgradeDownloadedSource(true, autoplay);" in queue_js
     assert "onlyIfNotAudible && !audio.paused && audio.readyState >= 2" \
         in sources_js       # 流上已出声就按流听完, 不来回折腾
-    # 连切作废闸: 补刀换源/失败救回各自带过站号, 切走的曲目解析回来直接丢
-    assert sources_js.count("const token = ++loadSequence;") == 2
-    assert "currentTrack !== track" in sources_js
+    # 连切作废闸: 补刀换源 (sources) / 失败救回 (heal) 各自带过站号
+    assert sources_js.count("const token = ++loadSequence;") \
+        + heal_js.count("const token = ++loadSequence;") == 2
+    assert "currentTrack !== track" in heal_js
 
 
 def test_music_offline_transition_wiring():
@@ -142,27 +148,29 @@ def test_music_offline_transition_wiring():
         encoding="utf-8")
     sources_js = (MUSIC_STATIC / "js" / "music-player-sources.js"
                   ).read_text(encoding="utf-8")
+    heal_js = (MUSIC_STATIC / "js" / "music-player-heal.js"
+               ).read_text(encoding="utf-8")   # 1.8.158 兜底/重试域住 heal
     # ① 起播意图带进补刀换源; 换完自己重启 (wasPaused 单独说了不算)
     assert "playerUpgradeDownloadedSource(true, autoplay);" in queue_js
     assert "if (!wasPaused || resumeAfterSwap) startAudio().catch(() => {});" \
         in sources_js
     # ② 出错不跳歌 (1.8.96): 缓存有立刻救回, 没有挂起等信号; 错码分家撤了
     assert "audioElement().error" not in sources_js
-    assert "recoverFailedPlayback();" in sources_js
-    assert "armNetworkRetry();" in sources_js
-    assert 'toast("信号断了, 回来会自动接着放")' in sources_js
+    assert "recoverFailedPlayback();" in heal_js
+    assert "armNetworkRetry();" in heal_js
+    assert 'toast("信号断了, 回来会自动接着放")' in heal_js
     # 挂起重试: 计时一次 + 回前台即刻; 1.8.153 后台也重试 (断流续播不是自己开声); 绝不跳歌
-    assert "function retryAfterNetworkDrop" in sources_js
-    assert "if (!pendingNetworkRetry) return;" in sources_js
-    assert 'document.addEventListener("visibilitychange"' in sources_js
+    assert "function retryAfterNetworkDrop" in heal_js
+    assert "if (!pendingNetworkRetry) return;" in heal_js
+    assert 'document.addEventListener("visibilitychange"' in heal_js
     # 重试先问缓存 (有就换缓存源), 没有同一首再拉流 —— 全文件不跳歌
-    assert "playerNext(" not in sources_js
+    assert "playerNext(" not in heal_js
     # 出声/换曲: 挂起作废 (playing 事件与 loadTrack 两头销)
-    assert "networkRetryToasted = false;" in sources_js
+    assert "networkRetryToasted = false;" in heal_js
     assert "discardNetworkRetry();" in queue_js
     # 1.8.96 连挂封顶退役后的防转圈: 缓存救回出手打点, 刚救回又挂转挂起
-    assert "let lastRecoverAt = 0;" in sources_js
-    assert "Date.now() - lastRecoverAt < 3000" in sources_js
+    assert "let lastRecoverAt = 0;" in heal_js
+    assert "Date.now() - lastRecoverAt < 3000" in heal_js
 
 
 def test_music_background_handoff_wiring():

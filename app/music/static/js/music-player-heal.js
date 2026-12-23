@@ -11,14 +11,25 @@
 // 重挂拉流 (判定 isStarvedPause 住 handoff.js)。从 music-player-audio-events
 // 拆出 (JS 200 行帽按域分家)。
 "use strict";
-/* global audioElement, createGhostHealDetector, currentTrack,
+/* global audioElement, createGhostHealDetector, currentTrack, localBlobFor,
+          logPlayback, noteAudioSourceChanged, startAudio, toast,
+          trackLocalCached, unlockPlay, updatePlayButtons,
+          playingObjectURL: writable, loadSequence: writable,
           fakeEndedStreak: writable, gapPadStart, isStarvedPause,
-          lastInterruptAt: writable,
-          logPlayback, pendingNetworkRetry: writable, retryAfterNetworkDrop,
-          scrubbing: writable, unlockPlay, updatePlayButtons */
-/* exported maybeHealGhostPlayback, healStarvedPause */
+          lastInterruptAt: writable, scrubbing: writable */
+/* exported maybeHealGhostPlayback, healStarvedPause,
+            notePlaybackFailed, notePlaybackSucceeded,
+            recoverFailedPlayback, retryAfterNetworkDrop,
+            armNetworkRetry, discardNetworkRetry */
 
-const ghostHeal = createGhostHealDetector();   // 1.8.145 出声路上的幽灵自愈判定
+const ghostHeal = createGhostHealDetector();
+
+// 挂起重试的模块级状态 (1.8.158 随域从 sources 搬来; 死亡报告共享读)
+let pendingNetworkRetry = false;
+let networkRetryTimer = 0;
+let networkRetryAttempts = 0;
+let networkRetryToasted = false;
+let lastRecoverAt = 0;   // 1.8.145 出声路上的幽灵自愈判定
 
 /** 幽灵自愈 (1.8.145): 判定器说该医了 —— 同源重挂续播 (unlockPlay 保进度,
     拒了=对方还占着会话, 下次醒再试, 判定器管退避和封顶)。拖进度条时
@@ -72,3 +83,100 @@ function healStarvedPause() {
   unlockPlay().catch(() => updatePlayButtons());
   return true;
 }
+
+// ---- 失败兜底 + 挂起重试域 (1.8.158 从 sources 按域分家) ----
+/** 出声了: 断网挂起重试不需要了 (playing 事件里调)。 */
+function notePlaybackSucceeded() {
+  networkRetryToasted = false;   // 下次断网重新提一声
+  networkRetryAttempts = 0;      // 1.8.153 出声了: 重试连击清零 (下次首试快)
+  discardNetworkRetry();
+}
+
+/** 播放挂了 (audio error 事件): 本地有整曲立刻换原位置接着放, 没有
+    就地挂起重试 (1.8.96 只剩这一路; WebKit 网络失败常报 code 4, 信号差
+    与文件烂分不清, 跳歌是用户才能定的)。 */
+function notePlaybackFailed() {
+  gapPadStart("error挂起");   // 1.8.155 垫住会话: 页面活重试链才活
+  if (!currentTrack) return;
+  if (Date.now() - lastRecoverAt < 3000) {   // 刚救回又挂: 计时节流
+    armNetworkRetry();
+    return;
+  }
+  if (trackLocalCached(currentTrack.track_id)) recoverFailedPlayback();
+  else armNetworkRetry();
+}
+
+/** 失败兜底 (1.8.76): 当前曲先问本地字节, 有就原位置接着放; 没有转
+    挂起等信号 (救不回强续跳歌那套 1.8.96 撤了, 跳过是用户才能定的)。 */
+async function recoverFailedPlayback() {
+  const track = currentTrack;
+  if (!track) return;
+  const at = audioElement().currentTime;   // 挂掉时的位置, 缓存救回接着放
+  const token = ++loadSequence;
+  const blob = await localBlobFor(track.track_id);
+  if (token !== loadSequence || currentTrack !== track) return;   // 已经切走了
+  if (!blob) {
+    armNetworkRetry();   // 索引说有缓存, 字节却读不出: 当断网挂起 (计时节流)
+    return;
+  }
+  lastRecoverAt = Date.now();   // 出手打点: 挂了又立刻挂, notePlaybackFailed 转挂起
+  logPlayback("recover", `#${track.track_id} 缓存救回 @${Math.round(at)}s`);
+  const audio = audioElement();
+  const source = URL.createObjectURL(blob);
+  if (playingObjectURL) URL.revokeObjectURL(playingObjectURL);
+  playingObjectURL = source;
+  audio.src = source;
+  noteAudioSourceChanged();
+  if (at > 0 && track.duration_seconds) {
+    audio.currentTime = Math.min(at, track.duration_seconds - 1);   // blob 是整曲, 旧位置接得上
+  }
+  startAudio().catch(() => {});
+}
+
+/** 挂起重试: 缓存有换缓存源, 没有再拉流; 还断就再来 (节流)。绝不跳歌。 */
+function retryAfterNetworkDrop() {
+  discardNetworkRetry();
+  logPlayback("network-retry", currentTrack ? `#${currentTrack.track_id}` : "");
+  if (!currentTrack) return;
+  if (trackLocalCached(currentTrack.track_id)) {
+    recoverFailedPlayback();
+    return;
+  }
+  startAudio().catch(() => {});
+}
+
+/** 断网挂起: 歌和位置原地不动, 首试 3 秒、退避 15 秒, 出声作废。
+    1.8.153 撤 document.hidden 闸: 后台断流也重试 (接上正在播的歌 ≠ 自己
+    开声; 别的 app 占会话时 play 被拒, 无害抢不动)。 */
+function armNetworkRetry() {
+  pendingNetworkRetry = true;
+  if (!networkRetryTimer) {
+    const delay = networkRetryAttempts === 0 ? 3000 : 15000;
+    networkRetryTimer = setTimeout(() => {
+      networkRetryTimer = 0;
+      if (!pendingNetworkRetry) return;
+      networkRetryAttempts += 1;   // 出动过: 之后的挂起走退避档
+      retryAfterNetworkDrop();
+    }, delay);
+  }
+  if (!networkRetryToasted) {
+    networkRetryToasted = true;
+    toast("信号断了, 回来会自动接着放");
+  }
+}
+
+/** 挂起重试作废: 换曲了/出声了就是不需要了 (loadTrack 与 playing 事件里调)。 */
+function discardNetworkRetry() {
+  pendingNetworkRetry = false;
+  if (networkRetryTimer) {
+    clearTimeout(networkRetryTimer);
+    networkRetryTimer = 0;
+  }
+}
+
+// 回前台: 挂起中的断网重试即刻试一把 (开车等红灯点亮手机那下)。
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && pendingNetworkRetry) {
+    retryAfterNetworkDrop();
+  }
+});

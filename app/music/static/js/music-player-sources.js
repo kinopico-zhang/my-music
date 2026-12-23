@@ -14,24 +14,21 @@
 // 一律不跳歌 (1.8.96 用户点名「跳过是用户才能定的」), 缓存救不回转挂起重试。
 // 1.8.153 挂起重试撤「不在前台不动手」闸: 断流续播≠自己开声, 后台照样
 // 重试 (别的 app 占会话时 play 被拒, 无害); 首试 3 秒, 退避 15 秒。
+// 1.8.158 失败兜底+挂起重试域整段拆去 music-player-heal (自愈域, 重试
+// 驱动同在); 本文件留源解析 + reblobCurrentSource (unlockPlay 的 blob
+// 重造: iOS 上 blob URL 经 load() 会打残 —— 死亡报告实锤 heal 连刀后
+// ready=0/NO_SOURCE/err=4)。
 // 1.8.122 缓存真查: localBlobFor 撞「索引有、字节没」当场出账 (行图标翻),
 // 不等下趟对账 —— Safari 会随机清缓存, 「已下载」以真有没有为准。
 "use strict";
-/* global audioElement, autoCache, autoCacheEnabled, currentTrack, logPlayback,
-          downloads, downloadsEnabled, gapPadStart, noteAudioSourceChanged,
-          startAudio, toast */
-/* exported discardNetworkRetry, directStreamURL, loadSequence,
-            notePlaybackFailed, notePlaybackSucceeded, pendingNetworkRetry,
-            playerUpgradeDownloadedSource, playingObjectURL,
-            resolveTrackSource, retryAfterNetworkDrop, trackLocalCached */
+/* global audioElement, autoCache, autoCacheEnabled, currentTrack, downloads,
+          downloadsEnabled, noteAudioSourceChanged, startAudio */
+/* exported directStreamURL, localBlobFor, loadSequence,
+            playerUpgradeDownloadedSource, playingObjectURL, reblobCurrentSource,
+            resolveTrackSource, trackLocalCached */
 
 let playingObjectURL = "";   // audio 正在用的 blob 源; 换曲时 revoke (攒着撑内存)
 let loadSequence = 0;        // 换源解析的过站号: 快速连切, 旧的解析回来直接作废
-let pendingNetworkRetry = false;  // 断网挂起 (1.8.87 ②): 歌/位置原地不动, 等信号自动接着放
-let networkRetryTimer = 0;        // 挂起期间的一次性重试计时 (iOS 冻结没声的页面, 多半靠回前台兜)
-let networkRetryAttempts = 0;     // 1.8.153 挂起连击: 首试 3 秒, 之后退避 15 秒 (出声复位)
-let networkRetryToasted = false;  // 一次断网只提一声
-let lastRecoverAt = 0;            // 上次缓存救回出手打点: 刚救回又挂 (缓存字节烂) 转挂起, 不原地转圈
 
 /** 下载能力在线且这首歌已手动下载? (调用可能早于下载模块加载 —— boot
     顺序, typeof 兜住还没影子的全局, 不至于 ReferenceError。) */
@@ -103,98 +100,18 @@ async function playerUpgradeDownloadedSource(onlyIfNotAudible, resumeAfterSwap) 
   if (!wasPaused || resumeAfterSwap) startAudio().catch(() => {});
 }
 
-/** 出声了: 断网挂起重试不需要了 (playing 事件里调)。 */
-function notePlaybackSucceeded() {
-  networkRetryToasted = false;   // 下次断网重新提一声
-  networkRetryAttempts = 0;      // 1.8.153 出声了: 重试连击清零 (下次首试快)
-  discardNetworkRetry();
-}
-
-/** 播放挂了 (audio error 事件): 本地有整曲立刻换原位置接着放, 没有
-    就地挂起重试 (1.8.96 只剩这一路; WebKit 网络失败常报 code 4, 信号差
-    与文件烂分不清, 跳歌是用户才能定的)。 */
-function notePlaybackFailed() {
-  gapPadStart("error挂起");   // 1.8.155 垫住会话: 页面活重试链才活
-  if (!currentTrack) return;
-  if (Date.now() - lastRecoverAt < 3000) {   // 刚救回又挂: 计时节流
-    armNetworkRetry();
-    return;
-  }
-  if (trackLocalCached(currentTrack.track_id)) recoverFailedPlayback();
-  else armNetworkRetry();
-}
-
-/** 失败兜底 (1.8.76): 当前曲先问本地字节, 有就原位置接着放; 没有转
-    挂起等信号 (救不回强续跳歌那套 1.8.96 撤了, 跳过是用户才能定的)。 */
-async function recoverFailedPlayback() {
+/** blob 源重造 (1.8.158): unlockPlay 的 blob 分支 —— 重读缓存造新 URL
+    换上 (进度由调用方放回)。当前曲没缓存字节/已切走返回 false。 */
+async function reblobCurrentSource() {
   const track = currentTrack;
-  if (!track) return;
-  const at = audioElement().currentTime;   // 挂掉时的位置, 缓存救回接着放
-  const token = ++loadSequence;
+  if (!track) return false;
   const blob = await localBlobFor(track.track_id);
-  if (token !== loadSequence || currentTrack !== track) return;   // 已经切走了
-  if (!blob) {
-    armNetworkRetry();   // 索引说有缓存, 字节却读不出: 当断网挂起 (计时节流)
-    return;
-  }
-  lastRecoverAt = Date.now();   // 出手打点: 挂了又立刻挂, notePlaybackFailed 转挂起
-  logPlayback("recover", `#${track.track_id} 缓存救回 @${Math.round(at)}s`);
-  const audio = audioElement();
+  if (!blob || currentTrack !== track) return false;
   const source = URL.createObjectURL(blob);
   if (playingObjectURL) URL.revokeObjectURL(playingObjectURL);
   playingObjectURL = source;
+  const audio = audioElement();
   audio.src = source;
   noteAudioSourceChanged();
-  if (at > 0 && track.duration_seconds) {
-    audio.currentTime = Math.min(at, track.duration_seconds - 1);   // blob 是整曲, 旧位置接得上
-  }
-  startAudio().catch(() => {});
+  return true;
 }
-
-/** 挂起重试: 缓存有换缓存源, 没有再拉流; 还断就再来 (节流)。绝不跳歌。 */
-function retryAfterNetworkDrop() {
-  discardNetworkRetry();
-  logPlayback("network-retry", currentTrack ? `#${currentTrack.track_id}` : "");
-  if (!currentTrack) return;
-  if (trackLocalCached(currentTrack.track_id)) {
-    recoverFailedPlayback();
-    return;
-  }
-  startAudio().catch(() => {});
-}
-
-/** 断网挂起: 歌和位置原地不动, 首试 3 秒、退避 15 秒, 出声作废。
-    1.8.153 撤 document.hidden 闸: 后台断流也重试 (接上正在播的歌 ≠ 自己
-    开声; 别的 app 占会话时 play 被拒, 无害抢不动)。 */
-function armNetworkRetry() {
-  pendingNetworkRetry = true;
-  if (!networkRetryTimer) {
-    const delay = networkRetryAttempts === 0 ? 3000 : 15000;
-    networkRetryTimer = setTimeout(() => {
-      networkRetryTimer = 0;
-      if (!pendingNetworkRetry) return;
-      networkRetryAttempts += 1;   // 出动过: 之后的挂起走退避档
-      retryAfterNetworkDrop();
-    }, delay);
-  }
-  if (!networkRetryToasted) {
-    networkRetryToasted = true;
-    toast("信号断了, 回来会自动接着放");
-  }
-}
-
-/** 挂起重试作废: 换曲了/出声了就是不需要了 (loadTrack 与 playing 事件里调)。 */
-function discardNetworkRetry() {
-  pendingNetworkRetry = false;
-  if (networkRetryTimer) {
-    clearTimeout(networkRetryTimer);
-    networkRetryTimer = 0;
-  }
-}
-
-// 回前台: 挂起中的断网重试即刻试一把 (开车等红灯点亮手机那下)。
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && pendingNetworkRetry) {
-    retryAfterNetworkDrop();
-  }
-});

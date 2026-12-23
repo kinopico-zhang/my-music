@@ -68,7 +68,7 @@ def test_music_play_hang_watchdog_wiring():
         < html.index("js/music-player-heal.js") \
         < html.index("js/music-player-audio-events.js")
     assert 'js/music-player-play-watchdog.js?v=1"' in html
-    assert 'js/music-player-heal.js?v=4"' in html
+    assert 'js/music-player-heal.js?v=5"' in html
     # ③ 打点铺满: 播停键点按 (元素当时态进 detail) / 重挂 / 播完 / 元素错
     assert 'logPlayback("tap"' in queue_js
     assert 'logPlayback("unlock"' in audio_js
@@ -83,7 +83,7 @@ def test_music_play_hang_watchdog_wiring():
     # 早期错误安全: 显式 trackId=0/pos=-1 绕开 currentTrack (此时可能未定义)
     assert "logPlayback(kind, text.slice(0, 80), 0, -1);" in log_js
     # 本批升号 (内容变了, 缓存家法)
-    assert 'js/music-player-audio-events.js?v=28"' in html
+    assert 'js/music-player-audio-events.js?v=29"' in html
     assert 'js/music-playback-log.js?v=2"' in html
     assert 'js/music-player-boot.js?v=6"' in html
     assert 'js/music-player-persistence.js?v=8"' in html
@@ -124,16 +124,16 @@ def test_music_network_retry_runs_in_background():
     hidden 闸: 断流续播是「正在播的歌接上」不是「自己开声」(1.8.83 的
     本意是抢声, 不是搁置); 真有别的 app 占着会话, play 被系统拒 =
     抢不动, 无害。首试 3 秒快续播, 退避 15 秒防转圈 (出声清零)。"""
-    sources_js = (MUSIC_STATIC / "js" / "music-player-sources.js"
-                  ).read_text(encoding="utf-8")
+    heal_js = (MUSIC_STATIC / "js" / "music-player-heal.js"
+               ).read_text(encoding="utf-8")   # 1.8.158 重试域住 heal
     html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
     # 撤闸: 重试计时回调里不再看 document.hidden
-    assert "if (!pendingNetworkRetry || document.hidden) return;" not in sources_js
-    assert "if (!pendingNetworkRetry) return;" in sources_js
+    assert "if (!pendingNetworkRetry || document.hidden) return;" not in heal_js
+    assert "if (!pendingNetworkRetry) return;" in heal_js
     # 快慢两档 + 出声清零
-    assert "networkRetryAttempts === 0 ? 3000 : 15000" in sources_js
-    assert "networkRetryAttempts = 0;      // 1.8.153 出声了" in sources_js
-    assert 'js/music-player-sources.js?v=9"' in html
+    assert "networkRetryAttempts === 0 ? 3000 : 15000" in heal_js
+    assert "networkRetryAttempts = 0;      // 1.8.153 出声了" in heal_js
+    assert 'js/music-player-sources.js?v=10"' in html
 
 
 def test_music_boot_log_carries_player_version():
@@ -163,7 +163,7 @@ def test_music_pending_retry_driven_by_slow_poll():
     assert "if (pendingNetworkRetry) retryAfterNetworkDrop();" in heal_js
     assert heal_js.index("maybeHealGhostPlayback();") \
         < heal_js.index("if (pendingNetworkRetry)")
-    assert 'js/music-player-heal.js?v=4"' in html
+    assert 'js/music-player-heal.js?v=5"' in html
 
 
 def test_music_boot_log_carries_dual_version():
@@ -198,5 +198,39 @@ def test_music_pad_stop_trusts_real_playback():
         < audio_js.index("lastTimeupdateAt = Date.now();")
     # heal 被拒补垫
     assert 'gapPadStart("被拒补垫");' in heal_js
-    assert 'js/music-player-audio-events.js?v=28"' in html
-    assert 'js/music-player-heal.js?v=4"' in html
+    assert 'js/music-player-audio-events.js?v=29"' in html
+    assert 'js/music-player-heal.js?v=5"' in html
+
+
+def test_music_unlock_reblobs_and_thaw_resumes_ghost():
+    """1.8.158 双刀 (死亡报告 14:36/14:40/14:42 三案实锤):
+    ① unlockPlay 的 blob 源不再 load() —— iOS 上 blob URL 经 load() 会
+    打残 (heal 连刀后 ready=0/NO_SOURCE/err=4), 走 reblobCurrentSource
+    重读缓存造新 URL (sources 域);
+    ② thaw 归位后不再 return —— 落到 auto-resume (幽灵态 paused=false
+    曾挡住「回前台自动续」, 用户「有时续有时不」的根源; pauseAudio 幽灵
+    分支顺手立打断旗, 归位即续, 冻死幽灵「回来就响」)。
+    顺手: 失败兜底+挂起重试域整段搬 music-player-heal (自愈域)。"""
+    audio_js = (MUSIC_STATIC / "js" / "music-player-audio-events.js"
+                ).read_text(encoding="utf-8")
+    sources_js = (MUSIC_STATIC / "js" / "music-player-sources.js"
+                  ).read_text(encoding="utf-8")
+    heal_js = (MUSIC_STATIC / "js" / "music-player-heal.js"
+               ).read_text(encoding="utf-8")
+    thaw_js = (MUSIC_STATIC / "js" / "music-player-thaw.js"
+               ).read_text(encoding="utf-8")
+    # ① blob 分支调 reblob, 不 load
+    assert 'audio.src.startsWith("blob:") && await reblobCurrentSource()' \
+        in audio_js
+    assert 'logPlayback("unlock", `blob 重造' in audio_js
+    assert "async function reblobCurrentSource()" in sources_js
+    # ② 归位后接 auto-resume (无 return)
+    assert "return;                    // 归位成暂停就完事" not in thaw_js
+    assert 'logPlayback("unfreeze"' in thaw_js
+    # 域搬家: 兜底/重试住 heal (sources 头注前不再出现)
+    assert "retryAfterNetworkDrop" not in sources_js.split("1.8.158")[0]
+    html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
+    assert 'js/music-player-audio-events.js?v=29"' in html
+    assert 'js/music-player-sources.js?v=10"' in html
+    assert 'js/music-player-heal.js?v=5"' in html
+    assert 'js/music-player-thaw.js?v=3"' in html
