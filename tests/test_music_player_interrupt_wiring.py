@@ -160,7 +160,7 @@ def test_music_ghost_heal_during_playback_wiring():
     assert html.index("js/music-playback-log.js") \
         < html.index("js/music-player-audio-events.js")
     assert 'js/music-player-ghost-heal.js?v=2"' in html
-    assert 'js/music-player-audio-events.js?v=25"' in html
+    assert 'js/music-player-audio-events.js?v=26"' in html
 
 
 def test_music_visible_auto_resume_wiring():
@@ -188,9 +188,9 @@ def test_music_visible_auto_resume_wiring():
     # unlockPlay 从 audio-events 导出 (thaw 调它); 加载序: thaw 在后
     assert "startAudio, unlockPlay */" in audio_js
     assert html.index("js/music-player-thaw.js?v=1") \
-        > html.index("js/music-player-audio-events.js?v=25")
+        > html.index("js/music-player-audio-events.js?v=26")
     # 升号防中间态缓存 (audio-events v24 / thaw v1)
-    assert 'js/music-player-audio-events.js?v=25"' in html
+    assert 'js/music-player-audio-events.js?v=26"' in html
     assert 'js/music-player-thaw.js?v=1"' in html
 
 
@@ -217,7 +217,41 @@ def test_music_fake_ended_gate_wiring():
     assert "let fakeEndedStreak = 0;" in audio_js
     assert "fakeEndedStreak = 0;   // 真 ended: 连击复位" in audio_js
     assert "fakeEndedStreak = 0;   // 1.8.151 出声了 = 网络活了" in audio_js
-    # 判定本体 (handoff.js) + 升号 v2 / audio-events v25
+    # 判定本体 (handoff.js) + 升号 (1.8.152 再升: handoff v3)
     assert "function isFakeEnded(state) {" in handoff_js
-    assert 'js/handoff.js?v=2"' in html
-    assert 'js/music-player-audio-events.js?v=25"' in html
+    assert 'js/handoff.js?v=3"' in html
+    assert 'js/music-player-audio-events.js?v=26"' in html
+
+
+def test_music_starved_pause_immediate_heal_wiring():
+    """1.8.152 修「后台纯放着放着就停」(用户实报 2026-12-23, 未开别的
+    app; 服务日志: 10:14:49 interrupt pause-unowned 后 40 分钟全静默;
+    打点是单发即时 keepalive —— interrupt 能到 = pause 那刻页面活着,
+    有自愈窗口)。根因: 外网 (公网 IP 实锤) 听歌网络波动断流 → 缓冲
+    耗尽音频停 → 系统掐会话发 pause → 无人自愈 → 冻死。autocache 只
+    预取下一曲, 正在播的第一次听全靠流裸奔 (服务端 206 全正常, 断在
+    手机侧)。对策: noteAudioPaused 尾部过 healStarvedPause (heal 域)
+    —— isStarvedPause 判饥饿 (进度贴缓冲末尾, 判定住 handoff.js, node
+    直测): 饿死当场 unlockPlay 重挂抢跑冻结窗口, 连击上限复用
+    fakeEndedStreak (出声复位, 3 次真断诚实暂停); 抢声型 (缓冲充足)
+    照旧只立旗, 1.8.83 不破。"""
+    audio_js = (MUSIC_STATIC / "js" / "music-player-audio-events.js"
+                ).read_text(encoding="utf-8")
+    heal_js = (MUSIC_STATIC / "js" / "music-player-heal.js"
+               ).read_text(encoding="utf-8")
+    handoff_js = (MUSIC_STATIC / "js" / "handoff.js"
+                  ).read_text(encoding="utf-8")
+    html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
+    # 接线: 打断认出后立即过饥饿判定 (在键位重申之后, 旗已立)
+    assert audio_js.index("healStarvedPause();   // 1.8.152") \
+        > audio_js.index("updateMediaSession();")
+    assert "function healStarvedPause() {" in heal_js
+    assert "pause-starved" in heal_js
+    assert "fakeEndedStreak >= 3" in heal_js      # 连击上限复用 (出声复位)
+    # 判定本体 + 常量
+    assert "function isStarvedPause(state) {" in handoff_js
+    assert "const STARVED_TOLERANCE_S = 0.5;" in handoff_js
+    # 升号: heal v2 / handoff v3 / audio-events v26
+    assert 'js/music-player-heal.js?v=2"' in html
+    assert 'js/handoff.js?v=3"' in html
+    assert 'js/music-player-audio-events.js?v=26"' in html

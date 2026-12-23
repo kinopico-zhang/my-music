@@ -12,7 +12,7 @@
 // 不切歌同源重挂 (判定住 handoff.js, 1.8.149 回前台钩子住 thaw.js)。
 "use strict";
 /* global $, audioElement, bindScrubber, enhanceSliderTouch, currentTrack,
-          ghostHeal, highlightActiveLyric, isFakeEnded, logPlayback,
+          ghostHeal, healStarvedPause, highlightActiveLyric, isFakeEnded, logPlayback,
           maybeHandoffEarly, maybeHealGhostPlayback, notePlaybackFailed,
           notePlaybackSucceeded, playbackDuration, playWithWatchdog,
           renderTimes, playQueue, playRecorded: writable, playerNext,
@@ -88,6 +88,7 @@ function noteAudioPaused() {
   logPlayback("interrupt", "pause-unowned");
   // 打断一落地就重申锁屏键位/元数据: iOS 交出会话后可能丢 action handlers
   updateMediaSession();
+  healStarvedPause();   // 1.8.152 饿死型 (缓冲耗尽): 立即重挂抢跑冻结窗口
 }
 
 /** 换了音频源 (loadTrack 换曲/缓存直读升级): 打断解锁态作废, 不然

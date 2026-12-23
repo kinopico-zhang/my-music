@@ -6,12 +6,15 @@
 // 医不了哑死态; 挂个慢轮询, 前台照跑, 后台冻结期间不跑, 但 iOS 后台每
 // 分钟的唤醒拍会补触发 overdue 的 interval —— 哑死态下每醒一拍就有一拍
 // 采样 (用户暂停/拖进度条的误医闸都在判定器本体里)。
-// 从 music-player-audio-events 拆出 (JS 200 行帽按域分家)。
+// 1.8.152 饥饿型 pause 立即自愈: 外网听歌网络波动断流, 缓冲播尽 → 系统
+// 掐会话发 pause —— pause 到页面冻结有窗口 (打点能到 = 页面活着), 抢跑
+// 重挂拉流 (判定 isStarvedPause 住 handoff.js)。从 music-player-audio-events
+// 拆出 (JS 200 行帽按域分家)。
 "use strict";
 /* global audioElement, createGhostHealDetector, currentTrack,
-          lastInterruptAt: writable, logPlayback, scrubbing: writable,
-          unlockPlay, updatePlayButtons */
-/* exported maybeHealGhostPlayback */
+          fakeEndedStreak: writable, isStarvedPause, lastInterruptAt: writable,
+          logPlayback, scrubbing: writable, unlockPlay, updatePlayButtons */
+/* exported maybeHealGhostPlayback, healStarvedPause */
 
 const ghostHeal = createGhostHealDetector();   // 1.8.145 出声路上的幽灵自愈判定
 
@@ -37,3 +40,27 @@ function maybeHealGhostPlayback() {
 // 不进 bind —— 判定自带闸 (无曲/拖条/用户暂停都不动手), 谁先醒谁采样。
 const healPollMs = Number(window.__GHOST_POLL_MS) || 30000;
 setInterval(maybeHealGhostPlayback, healPollMs);
+
+
+/** 饥饿型 pause 的立即自愈 (1.8.152): noteAudioPaused 认出打断后过一嘴 —
+    进度贴着缓冲末尾 (饿死, 判定住 handoff.js) 就当场 unlockPlay 重挂拉流,
+    抢在页面冻结前; 连击上限复用 fakeEndedStreak (出声复位, 3 次网络真断
+    就诚实暂停)。抢声型 (缓冲充足) 返回 false, 走 1.8.83 只立旗的老路。 */
+function healStarvedPause() {
+  const audio = audioElement();
+  const ranges = audio.buffered;
+  if (!isStarvedPause({ pos: audio.currentTime,
+                        hasBuffer: ranges && ranges.length > 0,
+                        bufferedEnd: ranges && ranges.length
+                          ? ranges.end(ranges.length - 1) : 0 })) {
+    return false;
+  }
+  logPlayback("interrupt", "pause-starved");
+  if (fakeEndedStreak >= 3) {   // unlockPlay 自愈连击 (出声复位): 真断别死循环
+    updatePlayButtons();
+    return true;
+  }
+  fakeEndedStreak += 1;
+  unlockPlay().catch(() => updatePlayButtons());
+  return true;
+}

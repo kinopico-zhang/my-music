@@ -68,7 +68,7 @@ def test_music_play_hang_watchdog_wiring():
         < html.index("js/music-player-heal.js") \
         < html.index("js/music-player-audio-events.js")
     assert 'js/music-player-play-watchdog.js?v=1"' in html
-    assert 'js/music-player-heal.js?v=1"' in html
+    assert 'js/music-player-heal.js?v=2"' in html
     # ③ 打点铺满: 播停键点按 (元素当时态进 detail) / 重挂 / 播完 / 元素错
     assert 'logPlayback("tap"' in queue_js
     assert 'logPlayback("unlock"' in audio_js
@@ -83,7 +83,7 @@ def test_music_play_hang_watchdog_wiring():
     # 早期错误安全: 显式 trackId=0/pos=-1 绕开 currentTrack (此时可能未定义)
     assert "logPlayback(kind, text.slice(0, 80), 0, -1);" in log_js
     # 本批升号 (内容变了, 缓存家法)
-    assert 'js/music-player-audio-events.js?v=25"' in html
+    assert 'js/music-player-audio-events.js?v=26"' in html
     assert 'js/music-playback-log.js?v=2"' in html
     assert 'js/music-player-boot.js?v=4"' in html
     assert 'js/music-player-persistence.js?v=8"' in html

@@ -17,6 +17,8 @@ const FAKE_END_TOLERANCE_S = 5;
 const FAKE_END_MIN_TRACK_S = 60;
 /** 同曲连续假 ended 次数上限: 重挂后又立刻假 = 网络真死, 停手等用户。 */
 const FAKE_END_MAX_STREAK = 3;
+/** 饥饿容差: 进度贴着已缓冲末尾 (半秒内) = 缓冲耗尽, 不是被抢声。 */
+const STARVED_TOLERANCE_S = 0.5;
 
 /**
  * 这个 ended 是假的吗? (1.8.151) 流连接被系统杀掉 (后台冻结/弱网) 后,
@@ -35,6 +37,23 @@ function isFakeEnded(state) {
   if (!(duration >= FAKE_END_MIN_TRACK_S)) return false;
   if (pos >= duration - FAKE_END_TOLERANCE_S) return false;
   return streak < FAKE_END_MAX_STREAK;
+}
+
+/**
+ * 这个 pause 是饥饿型吗? (1.8.152) 外网听歌网络波动断流, 缓冲播尽音频
+ * 停 → 系统掐会话发 pause —— 与「别的 app 抢声」同脸 (pause-unowned),
+ * 但判定可分: 抢声时缓冲充足 (远超进度), 饿死时进度贴着已缓冲末尾。
+ * 饿死该立即自愈 (没有别人在响); 抢声只立旗 (1.8.83 规矩)。
+ * @param {Object} state
+ * @param {number} state.pos          pause 时刻的进度
+ * @param {boolean} state.hasBuffer   buffered 时轴非空
+ * @param {number} state.bufferedEnd  已缓冲末尾 (hasBuffer 时有效)
+ * @returns {boolean} true = 饿的, 立即重挂拉流
+ */
+function isStarvedPause(state) {
+  const { pos, hasBuffer, bufferedEnd } = state;
+  if (!hasBuffer) return true;
+  return pos >= bufferedEnd - STARVED_TOLERANCE_S;
 }
 
 /**
@@ -64,5 +83,6 @@ function shouldHandoffEarly(state) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { HANDOFF_WINDOW_S, HANDOFF_RESET_S, shouldHandoffEarly,
                      isFakeEnded, FAKE_END_TOLERANCE_S,
-                     FAKE_END_MIN_TRACK_S, FAKE_END_MAX_STREAK };
+                     FAKE_END_MIN_TRACK_S, FAKE_END_MAX_STREAK,
+                     isStarvedPause, STARVED_TOLERANCE_S };
 }
