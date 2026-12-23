@@ -85,7 +85,7 @@ def test_music_play_hang_watchdog_wiring():
     # 本批升号 (内容变了, 缓存家法)
     assert 'js/music-player-audio-events.js?v=26"' in html
     assert 'js/music-playback-log.js?v=2"' in html
-    assert 'js/music-player-boot.js?v=4"' in html
+    assert 'js/music-player-boot.js?v=5"' in html
     assert 'js/music-player-persistence.js?v=8"' in html
     assert 'js/music-player-queue.js?v=16"' in html
 
@@ -114,3 +114,36 @@ def test_music_slider_binding_tolerates_missing_script():
     # 毒缓存击穿: 两个引用方都换地址 (music + share)
     assert 'js/music-player-slider.js?v=2"' in html
     assert 'js/music-player-slider.js?v=2"' in share_html
+
+
+def test_music_network_retry_runs_in_background():
+    """1.8.153 修「后台播着播着就停」的最后一环 (切歌空窗冻死案 2026-12-23
+    二连报, 服务日志 11:05:42 切歌 play 拒 → error code=4 → 换 blob 救回
+    又挂 → 转挂起重试 → **document.hidden 闸直接 return 永远等回前台**
+    → 冻死; 预取明明成功 (stream/5007 全量 200), 死在重试不动手)。撤
+    hidden 闸: 断流续播是「正在播的歌接上」不是「自己开声」(1.8.83 的
+    本意是抢声, 不是搁置); 真有别的 app 占着会话, play 被系统拒 =
+    抢不动, 无害。首试 3 秒快续播, 退避 15 秒防转圈 (出声清零)。"""
+    sources_js = (MUSIC_STATIC / "js" / "music-player-sources.js"
+                  ).read_text(encoding="utf-8")
+    html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
+    # 撤闸: 重试计时回调里不再看 document.hidden
+    assert "if (!pendingNetworkRetry || document.hidden) return;" not in sources_js
+    assert "if (!pendingNetworkRetry) return;" in sources_js
+    # 快慢两档 + 出声清零
+    assert "networkRetryAttempts === 0 ? 3000 : 15000" in sources_js
+    assert "networkRetryAttempts = 0;      // 1.8.153 出声了" in sources_js
+    assert 'js/music-player-sources.js?v=7"' in html
+
+
+def test_music_boot_log_carries_player_version():
+    """1.8.153 boot 打点带播放器版本 (用户令「日志里加上前端版本号就知道
+    有没有重启 app」): 动态取自家 audio-events script 的 ?v= —— 不手抄
+    (v14 手抄假戳教训: 抄的版本和实发版本对不上, 排障反被误导)。"""
+    boot_js = (MUSIC_STATIC / "js" / "music-player-boot.js"
+               ).read_text(encoding="utf-8")
+    html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
+    assert 'script[src*="music-player-audio-events.js"]' in boot_js
+    assert "playerVer" in boot_js
+    assert "` · 播放器 v${playerVer || \"?\"}`" in boot_js
+    assert 'js/music-player-boot.js?v=5"' in html

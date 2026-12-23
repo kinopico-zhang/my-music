@@ -10,14 +10,11 @@
 // 1.8.78 的打断后自动续播 1.8.83 撤了 (用户实报: 切去别的 app 看视频,
 // 视频会被这边自动恢复的音乐打断) —— 打断后想接着播自己点 (锁屏键/
 // 回 app 点播放, 1.8.71 的解锁还在)。
-// 1.8.87 断网连播两刀 (用户实报「开车时一首放完, 下一首停在暂停」, 全程
-// 缓存歌在播、服务日志零请求): ① 补刀换源掐了流占位上挂起的 play() 且
-// wasPaused 读到假 true 不再重启 —— 起播意图带进换源, 换完自己下达;
-// ② error 分家: 网络 (code 2/0) 不跳歌不计数, 就地挂起回前台/计时到点
-// 自动重试 (不在前台绝不自己开声, 1.8.83 规矩不破); 解码 (3/4) 才连跳
-// 封顶 —— 1.8.96 (用户点名「网络不好也别直接跳过, 跳过是用户才能定的」)
-// 分家收摊: WebKit 网络失败常报 code 4, 信号差与文件烂本就分不清 ——
-// 出错一律不跳歌, 缓存救不回就地挂起重试, 强续与连挂封顶退役。
+// 1.8.87 断网连播两刀: ① 补刀换源把起播意图带进换源自己下达; ② error
+// 一律不跳歌 (1.8.96 用户点名「跳过是用户才能定的」), 缓存救不回转挂起重试。
+// 1.8.153 挂起重试撤「不在前台不动手」闸 (切歌空窗冻死案): 断流续播是
+// 「正在播的歌接上」不是「自己开声」, 后台照样重试; 真有别的 app 占着
+// 会话, play 被系统拒 (iOS 挡着抢不动), 无害。首试 3 秒快续播, 退避 15 秒。
 // 1.8.122 缓存真查 (用户点名「Safari 会随机清空缓存, 下载过 ≠ 一直在」):
 // localBlobFor 撞到「索引说有、字节没了」当场 removeDownload 出账 (行图标
 // 跟着翻), 不等下一趟对账 —— 「已下载」以缓存里真有没有为准。
@@ -33,6 +30,7 @@ let playingObjectURL = "";   // audio 正在用的 blob 源; 换曲时 revoke (�
 let loadSequence = 0;        // 换源解析的过站号: 快速连切, 旧的解析回来直接作废
 let pendingNetworkRetry = false;  // 断网挂起 (1.8.87 ②): 歌/位置原地不动, 等信号自动接着放
 let networkRetryTimer = 0;        // 挂起期间的一次性重试计时 (iOS 冻结没声的页面, 多半靠回前台兜)
+let networkRetryAttempts = 0;     // 1.8.153 挂起连击: 首试 3 秒, 之后退避 15 秒 (出声复位)
 let networkRetryToasted = false;  // 一次断网只提一声 (出声/换曲重置)
 let lastRecoverAt = 0;            // 上次缓存救回出手打点: 刚救回又挂 (缓存字节烂) 转挂起, 不原地转圈
 
@@ -109,14 +107,13 @@ async function playerUpgradeDownloadedSource(onlyIfNotAudible, resumeAfterSwap) 
 /** 出声了: 断网挂起重试不需要了 (playing 事件里调)。 */
 function notePlaybackSucceeded() {
   networkRetryToasted = false;   // 下次断网重新提一声
+  networkRetryAttempts = 0;      // 1.8.153 出声了: 重试连击清零 (下次首试快)
   discardNetworkRetry();
 }
 
-/** 播放挂了 (audio error 事件) —— 1.8.96 只剩一条路: 本地有整曲立刻
-    换过去原位置接着放, 没有就地挂起等信号; 绝不自动跳歌 (用户点名
-    「网络不好也要试着加载这首, 跳过是用户才能定的」)。1.8.87 的网络/
-    解码分家一并收摊 —— WebKit 网络失败常报 code 4, 信号差与文件烂
-    本就分不清, 按错码跳歌等于替用户拍板。 */
+/** 播放挂了 (audio error 事件): 本地有整曲立刻换原位置接着放, 没有
+    就地挂起重试 (1.8.96 只剩这一路; WebKit 网络失败常报 code 4, 信号差
+    与文件烂分不清, 跳歌是用户才能定的)。 */
 function notePlaybackFailed() {
   if (!currentTrack) return;
   if (Date.now() - lastRecoverAt < 3000) {   // 刚救回又挂: 不转圈, 计时节流
@@ -166,16 +163,19 @@ function retryAfterNetworkDrop() {
   startAudio().catch(() => {});
 }
 
-/** 断网挂起: 歌和位置原地不动, 计时一次 + 回前台即刻重试。页面不在前台
-    绝不自己开声 (1.8.83 规矩); iOS 冻结没声的页面, 计时多半靠回前台兜。 */
+/** 断网挂起: 歌和位置原地不动, 首试 3 秒快续播、之后退避 15 秒; 出声
+    作废。1.8.153 撤 document.hidden 闸: 后台断流也重试 (正在播的歌接上,
+    不是自己开声; 别的 app 占着会话时 play 被系统拒, 无害抢不动)。 */
 function armNetworkRetry() {
   pendingNetworkRetry = true;
   if (!networkRetryTimer) {
+    const delay = networkRetryAttempts === 0 ? 3000 : 15000;
     networkRetryTimer = setTimeout(() => {
       networkRetryTimer = 0;
-      if (!pendingNetworkRetry || document.hidden) return;   // 隐着: 等回前台
+      if (!pendingNetworkRetry) return;
+      networkRetryAttempts += 1;   // 出动过: 之后的挂起走退避档
       retryAfterNetworkDrop();
-    }, 15000);
+    }, delay);
   }
   if (!networkRetryToasted) {
     networkRetryToasted = true;

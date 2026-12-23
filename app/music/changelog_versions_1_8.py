@@ -8,6 +8,17 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.153", date="2026-12-23", items=[
+    ChangelogItem(kind="修复", text="接着修后台放着放着就停: 上一版修了"
+                                   "「播着断」, 这版补上「切歌瞬间断」"
+                                   "—— 换歌那一拍声音空窗, 应用又被判定"
+                                   "没在播, 想自动重试时却因「不在前台"
+                                   "不许自己出声」的老规矩被拦住, 从此死"
+                                   "等; 现在断流重试不再看前后台 (接上的"
+                                   "是正在播的歌, 不算自己开声), 3 秒就快"
+                                   "速试一把, 开着的应用日志也会记下当前"
+                                   "版本号, 以后一查就知道你跑的哪版"),
+]),
     ChangelogVersion(version="1.8.152", date="2026-12-23", items=[
     ChangelogItem(kind="修复", text="修了后台放着放着就自己停 (没开别的"
                                    "应用) —— 在外面用移动网络听歌时, 信号"

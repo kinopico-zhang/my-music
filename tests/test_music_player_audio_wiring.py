@@ -151,9 +151,9 @@ def test_music_offline_transition_wiring():
     assert "recoverFailedPlayback();" in sources_js
     assert "armNetworkRetry();" in sources_js
     assert 'toast("信号断了, 回来会自动接着放")' in sources_js
-    # 挂起重试: 计时一次 + 回前台即刻; 隐着不开声; 重试先缓存后流, 绝不跳歌
+    # 挂起重试: 计时一次 + 回前台即刻; 1.8.153 后台也重试 (断流续播不是自己开声); 绝不跳歌
     assert "function retryAfterNetworkDrop" in sources_js
-    assert "if (!pendingNetworkRetry || document.hidden) return;" in sources_js
+    assert "if (!pendingNetworkRetry) return;" in sources_js
     assert 'document.addEventListener("visibilitychange"' in sources_js
     # 重试先问缓存 (有就换缓存源), 没有同一首再拉流 —— 全文件不跳歌
     assert "playerNext(" not in sources_js
