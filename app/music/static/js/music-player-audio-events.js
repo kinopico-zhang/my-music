@@ -1,21 +1,24 @@
-// music-player-audio-events — audio 元素事件 (出声计数/进度/切歌/存档)。
-// 1.8.70-86 会话被夺三面孔; 145+ 幽灵自愈; 147 看门狗 (159 升医生);
-// 151 假 ended 闸; 155 空窗垫; 158 blob 重造; 160 lastKnownTime;
-// 163 error 4 连击换元素 (住 heal)。
+// music-player-audio-events — audio 元素事件 (出声/进度/切歌/存档)。
+// 1.8.145+ 自愈线全部历史见 heal 头注; 163 safeCall (script 竞态免疫)。
 "use strict";
 /* global $, audioElement, bindScrubber, enhanceSliderTouch, currentTrack,
-          resetErrorStreak,
-          gapPadStart, gapPadStop, ghostHeal, healStarvedPause, isFakeEnded,
-          highlightActiveLyric, logPlayback, maybeHandoffEarly,
+          gapPadStart, gapPadStop, ghostHeal, healStarvedPause, isFakeEnded, highlightActiveLyric,
+          logPlayback, maybeHandoffEarly,
           maybeHealGhostPlayback, reblobCurrentSource, notePlaybackFailed,
           reblobCurrentSource, resetHangHealStreak, notePlaybackFailed, notePlaybackSucceeded, playbackDuration, playWithWatchdog,
           renderTimes, playQueue, playRecorded: writable, playerNext,
           rearmMediaSession, reportPlay, savePlayerState, savePlayerStateThrottled,
           updateMediaSession, scrubbing: writable, syncPositionState, updatePlayButtons */
-/* exported bindPlayerAudioEvents, noteAudioSourceChanged, pauseAudio,
+/* exported bindPlayerAudioEvents, noteAudioSourceChanged, pauseAudio, safeCall,
             startAudio, unlockPlay */
 
-// ------------------------------------------------ 起播/暂停 (audio 元素的主人)
+/** 跨文件调用安全包装 (1.8.163): iOS 蜂窝 script 加载竞态下模块没到
+    (404/超时), 顶层同步调它的函数炸 ReferenceError 断起播/事件链 (E2E
+    注入 heal 404 复现 t=0) —— 缺失退化 no-op, 模块到了自然生效。 */
+function safeCall(fn) {
+  if (typeof fn !== "function") return false;
+  try { fn(); return true; } catch (_e) { return false; }
+}
 
 let pauseByApp = false;       // 我们自己掐的 pause (按钮/锁屏/换源) —— pause 事件好认出系统打断
 let playInterrupted = false;  // 系统掐的暂停 (别的 App 抢声音): 下次起播先同源重挂解锁
@@ -92,7 +95,8 @@ function noteAudioPaused() {
 /** 换源了 (换曲/缓存直读升级): 打断解锁态作废, 免得 startAudio 白重挂。 */
 function noteAudioSourceChanged() {
   playInterrupted = false;
-  ghostHeal.reset();   // 1.8.145 幽灵判定随换源归零 (不跨曲携带)
+  const h = typeof ghostHeal !== "undefined" && ghostHeal;  // 缺 heal 退化
+  if (h) h.reset();
 }
 
 function bindPlayerAudioEvents(audio) {
@@ -100,15 +104,14 @@ function bindPlayerAudioEvents(audio) {
   // timeupdate 每拍照旧过判定 (出声路的快驱动)。
 
   audio.addEventListener("playing", () => {
-    resetHangHealStreak();  // 1.8.159 出声: watchdog 医挂连击复位
-    resetErrorStreak();     // 1.8.163 出声: error 4 连击复位
+    if (typeof resetHangHealStreak === "function") resetHangHealStreak();
     fakeEndedStreak = 0;   // 假 ended 连击复位 (1.8.151)
     rearmMediaSession();   // 1.8.70 iOS 认出声那刻的键位, 重挂 (幂等)
     if (lastInterruptAt) {   // 1.8.145 打断复活: 带上死了多久 (遥测闭环)
       logPlayback("resume", `死 ${Math.round((Date.now() - lastInterruptAt) / 60000)} 分钟`);
       lastInterruptAt = 0;
     }
-    notePlaybackSucceeded();   // 1.8.76 出声了: 连挂计数清零
+    safeCall(notePlaybackSucceeded);   // 1.8.76 出声: 连挂计数清零
     // 真正出声了才算"听过" (恢复现场直接暂停的不算); 暂停续播不重复报。
     // 1.8.124 发后不管退役: 走补报队列 (integration 的 reportPlay) —— 报不上暂存本机等回网补, 排行离线也不缺账
     if (playRecorded || !currentTrack) return;
@@ -136,7 +139,7 @@ function bindPlayerAudioEvents(audio) {
     if (audio.currentTime > 0.05) gapPadStop();   // 1.8.157 真出声才撤垫
     lastTimeupdateAt = Date.now();   // 幽灵播放探针 (1.8.85): 还在出声推进
     lastKnownTime = audio.currentTime;
-    maybeHealGhostPlayback();        // 1.8.145 幽灵自愈: 后台导航打断的断播就地医
+    safeCall(maybeHealGhostPlayback);  // 1.8.145 幽灵自愈 (缺模块退化)
     savePlayerStateThrottled();      // 1.8.144 出声就存档 (后台定时器冻结也丢不了)
     maybeHandoffEarly();             // 后台连播提前接力 (1.8.100): 趁还响着切
     // 显示基准走 playbackDuration (库时长): 元素时长在 iOS 流上 seek 后会
@@ -180,7 +183,7 @@ function bindPlayerAudioEvents(audio) {
     // 兜底在 music-player-sources (notePlaybackFailed): 1.8.96 起出错一律
     // 不跳歌 —— 缓存救回或挂起重试, 跳过是用户才能定的
     logPlayback("element-error", `code=${audio.error ? audio.error.code : "?"}`);
-    if (currentTrack) notePlaybackFailed();
+    if (currentTrack) safeCall(notePlaybackFailed);
   });
 
   window.addEventListener("pagehide", savePlayerState);

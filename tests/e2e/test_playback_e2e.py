@@ -202,3 +202,27 @@ def test_track_plays_to_end_before_switch(e2e_server, e2e_browser):
         timeout=20000)
     ended_pos = page.evaluate("window.__endedPos")
     assert ended_pos >= 5.0, f"第一首没播完就切: ended pos={ended_pos}/6.0"
+
+
+def test_survives_script_load_failure(e2e_server, e2e_browser):
+    """1.8.163 容错 E2E (用户令「提前识别别让我测」): iOS 蜂窝下 script
+    加载竞态曾炸 Can't find variable 断 playing 链 —— 注入 heal.js 加载
+    失败, 页面播放链必须照常 (播放推进不炸)。"""
+    ctx = e2e_browser.new_context()
+    ctx.add_cookies([{"name": "auth", "value": e2e_server["token"],
+                      "url": e2e_server["base"]}])
+    ctx.route("**/music-player-heal.js*", lambda route: route.fulfill(status=404))
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)[:110]))
+    page.goto(e2e_server["base"] + "/music/", wait_until="domcontentloaded")
+    page.wait_for_function("typeof loadTrack === 'function'", timeout=15000)
+    page.evaluate("""async () => {
+      const r = await fetch("/music/api/tracks?limit=5");
+      playerStart((await r.json()).tracks, 0);
+    }""")
+    time.sleep(3)
+    t1 = _current_time(page)
+    time.sleep(2)
+    t2 = _current_time(page)
+    assert t2 > t1 > 0, f"script 失败后播放死了: t1={t1} t2={t2} err={errors[:3]}"

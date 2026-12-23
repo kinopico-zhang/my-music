@@ -62,7 +62,7 @@ def test_music_play_hang_watchdog_wiring():
     assert "Number(window.__GHOST_POLL_MS) || 30000" in heal_js
     assert "setInterval(() => {" in heal_js   # 1.8.154 包裹形态: 内部两驱动
     # 快驱动照旧: timeupdate 每拍过判定 (audio-events 原位)
-    assert "maybeHealGhostPlayback();" in audio_js
+    assert "safeCall(maybeHealGhostPlayback);" in audio_js
     # 加载序: 判定器 → 看门狗 → 驱动 → audio-events (定义先于使用)
     assert "createGhostHealDetector();" in heal_js
     assert html.index("js/music-player-ghost-heal.js") \
@@ -70,7 +70,7 @@ def test_music_play_hang_watchdog_wiring():
         < html.index("js/music-player-heal.js") \
         < html.index("js/music-player-audio-events.js")
     assert 'js/music-player-play-watchdog.js?v=2"' in html
-    assert 'js/music-player-heal.js?v=7"' in html
+    assert 'js/music-player-heal.js?v=8"' in html
     # ③ 打点铺满: 播停键点按 (元素当时态进 detail) / 重挂 / 播完 / 元素错
     assert 'logPlayback("tap"' in queue_js
     assert 'logPlayback("unlock"' in audio_js
@@ -85,7 +85,7 @@ def test_music_play_hang_watchdog_wiring():
     # 早期错误安全: 显式 trackId=0/pos=-1 绕开 currentTrack (此时可能未定义)
     assert "logPlayback(kind, text.slice(0, 80), 0, -1);" in log_js
     # 本批升号 (内容变了, 缓存家法)
-    assert 'js/music-player-audio-events.js?v=32"' in html
+    assert 'js/music-player-audio-events.js?v=33"' in html
     assert 'js/music-playback-log.js?v=2"' in html
     assert 'js/music-player-boot.js?v=6"' in html
     assert 'js/music-player-persistence.js?v=8"' in html
@@ -165,7 +165,7 @@ def test_music_pending_retry_driven_by_slow_poll():
     assert "if (pendingNetworkRetry) retryAfterNetworkDrop();" in heal_js
     assert heal_js.index("maybeHealGhostPlayback();") \
         < heal_js.index("if (pendingNetworkRetry)")
-    assert 'js/music-player-heal.js?v=7"' in html
+    assert 'js/music-player-heal.js?v=8"' in html
 
 
 def test_music_boot_log_carries_dual_version():
@@ -200,8 +200,8 @@ def test_music_pad_stop_trusts_real_playback():
         < audio_js.index("lastTimeupdateAt = Date.now();")
     # heal 被拒补垫
     assert 'gapPadStart("被拒补垫");' in heal_js
-    assert 'js/music-player-audio-events.js?v=32"' in html
-    assert 'js/music-player-heal.js?v=7"' in html
+    assert 'js/music-player-audio-events.js?v=33"' in html
+    assert 'js/music-player-heal.js?v=8"' in html
 
 
 def test_music_unlock_reblobs_and_thaw_resumes_ghost():
@@ -232,9 +232,9 @@ def test_music_unlock_reblobs_and_thaw_resumes_ghost():
     # 域搬家: 兜底/重试住 heal (sources 头注前不再出现)
     assert "retryAfterNetworkDrop" not in sources_js.split("1.8.158")[0]
     html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
-    assert 'js/music-player-audio-events.js?v=32"' in html
+    assert 'js/music-player-audio-events.js?v=33"' in html
     assert 'js/music-player-sources.js?v=11"' in html
-    assert 'js/music-player-heal.js?v=7"' in html
+    assert 'js/music-player-heal.js?v=8"' in html
     assert 'js/music-player-thaw.js?v=3"' in html
 
 
@@ -259,7 +259,7 @@ def test_music_rebuild_on_typeerror():
     assert "rebuildAudioElement();" in heal_js
     assert "startAudio().catch(() => updatePlayButtons());" in heal_js
     assert 'js/music-player-sources.js?v=11"' in html
-    assert 'js/music-player-heal.js?v=7"' in html
+    assert 'js/music-player-heal.js?v=8"' in html
 
 
 def test_music_queue_depth_prefetch():
@@ -284,3 +284,52 @@ def test_music_queue_depth_prefetch():
     assert 'logPlayback("rebuild", "error 4 连击换新元素");' in heal_js
     import re as _re
     assert _re.search(r"player-prefetch\.js\?v=\d+", html)
+
+
+def test_music_declared_globals_all_defined():
+    """1.8.163 静态检查 (用户令「能不能提前识别, 别一遍遍让我测」): 每个
+    js 的 /* global X */ 声明, X 必须在某个 js 文件里有顶层定义 —— 声明
+    了不存在的函数 eslint 也骗过 (globals 声明本身就是豁免), 运行时才
+    ReferenceError 炸断事件链 (16:51 案 Can't find variable 实锤)。"""
+    import re
+    js_dir = MUSIC_STATIC / "js"
+    files = {p.name: p.read_text(encoding="utf-8") for p in js_dir.glob("*.js")}
+    # 收集全部顶层定义 (function/let/const/var 声明)
+    defined = set()
+    for text in files.values():
+        for m in re.finditer(r"^(?:async )?function ([\w$]+)", text, re.M):
+            defined.add(m.group(1))
+        for m in re.finditer(r"^(?:let|const|var) ([\w$]+)", text, re.M):
+            defined.add(m.group(1))
+        for m in re.finditer(r"^/\* exported ([^*]+)\*/", text, re.M):
+            defined.update(x.strip().rstrip(",") for x in m.group(1).split()
+                           if x.strip().rstrip(","))
+    # 允许的外部环境/工具 (浏览器 API 与共享工具)
+    allow = {"window", "document", "navigator", "location", "fetch",
+             "URL", "Blob", "Image", "Audio", "setTimeout", "setInterval",
+             "clearTimeout", "clearInterval", "performance", "history",
+             "localStorage", "MediaMetadata", "URLSearchParams",
+             "crypto", "self", "Notification", "requestIdleCallback",
+             "module", "require", "Event", "CustomEvent", "FormData"}
+    missing = []
+    for name, text in files.items():
+        for m in re.finditer(r"^/\* global ([^*]+?)\*/", text, re.M):
+            for entry in m.group(1).split(","):
+                entry = entry.strip()
+                if not entry:
+                    continue
+                var = entry.split(":")[0].strip().replace("$", "$")
+                if var and var not in defined and var not in allow:
+                    missing.append(f"{name}: {var}")
+    assert not missing, f"声明了但全仓无定义 (运行时 ReferenceError): {missing}"
+
+
+def test_music_cross_file_handler_calls_guarded():
+    """1.8.163 跨文件 handler 调用必须 typeof 守卫: iOS 蜂窝下 script
+    加载竞态 (16:51 案 heal.js 的 resetErrorStreak Can't find variable
+    炸断 playing 链)。复位类已搬 heal 自家 (notePlaybackSucceeded);
+    audio-events 里剩余的跨文件 handler 调用 (watchdog 的复位) 有守卫。"""
+    audio_js = (MUSIC_STATIC / "js" / "music-player-audio-events.js"
+                ).read_text(encoding="utf-8")
+    assert 'typeof resetHangHealStreak === "function"' in audio_js
+    assert "resetErrorStreak" not in audio_js   # 已搬 heal, 不再跨文件

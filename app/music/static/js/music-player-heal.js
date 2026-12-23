@@ -6,8 +6,7 @@
 // 医不了哑死态; 挂个慢轮询, 前台照跑, 后台冻结期间不跑, 但 iOS 后台每
 // 分钟的唤醒拍会补触发 overdue 的 interval —— 哑死态下每醒一拍就有一拍
 // 采样 (用户暂停/拖进度条的误医闸都在判定器本体里)。
-// 1.8.152 饥饿型 pause 立即自愈 (判定 isStarvedPause 住 handoff.js)。
-// 从 music-player-audio-events 拆出 (JS 200 行帽按域分家)。
+// 1.8.152 饥饿型 pause 立即自愈 (判定住 handoff.js); 从 audio-events 分家。
 "use strict";
 /* global audioElement, createGhostHealDetector, currentTrack, localBlobFor,
           logPlayback, noteAudioSourceChanged, rebuildAudioElement, startAudio,
@@ -89,20 +88,21 @@ function healStarvedPause() {
 
 // ---- 失败兜底 + 挂起重试域 (1.8.158 从 sources 分家) ----
 /** 出声了: 断网挂起重试不需要了 (playing 事件里调)。 */
+let errorStreak = 0;   // element-error 连击 (2 次 = 半坏元素, 换零件)
+
 function notePlaybackSucceeded() {
   networkRetryToasted = false;   // 下次断网重新提一声
   networkRetryAttempts = 0;      // 1.8.153 出声了: 重试连击清零 (下次首试快)
+  errorStreak = 0;               // 1.8.163 出声复位 (原调 audio-events,
+  // iOS 蜂窝 script 竞态炸过, 搬回自家时序免疫)
   discardNetworkRetry();
 }
 
 /** 播放挂了: 本地有整曲立刻原位置接着放, 没有挂起重试 (1.8.96 只剩
     这一路; code 4 信号差与文件烂分不清, 跳歌是用户才能定的)。 */
-let errorStreak = 0;   // element-error 连击 (出声复位; 2 次 = 半坏元素)
-
 function notePlaybackFailed() {
   gapPadStart("error挂起");   // 1.8.155 垫住会话: 页面活重试链才活
-  // 1.8.163 error 4 连击 = 半坏元素 (5005 案四轮全炸: 重挂/reblob 治
-  // 不好, 挣扎 30-60 秒): 换零件, 干净元素上 play 不挑
+  // 1.8.163 error 4 连击 = 半坏元素 (5005 案四轮全炸): 换零件
   if (audioElement().error && audioElement().error.code === 4) {
     errorStreak += 1;
     if (errorStreak >= 2) {

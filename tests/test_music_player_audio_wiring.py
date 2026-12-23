@@ -111,8 +111,8 @@ def test_music_autoplay_recovery_wiring():
     assert "while (track && !track.playable) track = queueAdvance(playQueue);" \
         in queue_js
     # ② error 兜底: 救回/挂起都在 sources, 出声 (playing) 销挂起
-    assert "if (currentTrack) notePlaybackFailed();" in audio_js
-    assert "notePlaybackSucceeded();" in audio_js
+    assert "safeCall(notePlaybackFailed);" in audio_js
+    assert "safeCall(notePlaybackSucceeded);" in audio_js
     assert "recoverFailedPlayback();" in heal_js
     assert "playerNext(" not in heal_js          # 1.8.96 救不回不跳歌: 挂起重试
     assert "playFailStreak" not in heal_js       # 连挂计数/强续封顶退役

@@ -9,6 +9,17 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.164", date="2026-12-23", items=[
+    ChangelogItem(kind="修复", text="找到并修掉一个自己埋的雷: 弱网下应"
+                                   "用启动时某个模块没加载到位, 播放链上"
+                                   "对它的调用会当场报错、整条链断掉 (第"
+                                   "一首起播即死); 现在这类调用一律安全化"
+                                   "—— 模块没到就先降级、到了自动生效; 并"
+                                   "新增两道门禁: 静态扫描揪「声明了却没"
+                                   "定义」的引用, 端到端里故意弄丢一个模"
+                                   "块验证播放不断 —— 这类问题以后进门禁"
+                                   "就被拦下, 不再漏到手机上。"),
+]),
     ChangelogVersion(version="1.8.163", date="2026-12-23", items=[
     ChangelogItem(kind="改进", text="按你的思路重做了连播的数据底盘: 整"
                                    "个播放列表当成一条大音频 —— 提前把「"

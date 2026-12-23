@@ -1,6 +1,6 @@
 // music-player-queue — 队列驱动: 开播/暂停/上下曲/跳过不可播, loadTrack 换源。
-// 1.8.66 切歌不改播放状态; 1.8.76 源解析拆去 sources, loadTrack 源同步
-// 落定 (连播主刀); 1.8.159 handoff 时长基准库优先 (元素时长翻脸案)。
+// 1.8.76 源解析拆 sources, loadTrack 源同步落定 (连播主刀); 159 handoff
+// 时长库优先; 163 discardNetworkRetry 守卫 (script 竞态免疫)。
 "use strict";
 /* global fakeEndedStreak, gapPadStart, networkRetryAttempts, nextUpcomingTrack,
           prefetched, trackLocalCached, audioElement, createPlayQueue,
@@ -113,7 +113,7 @@ async function loadTrack(track, autoplay, startTime = 0) {
   playingObjectURL = "";
   if (prefetchedURL) prefetched = null;    // 占位交给 audio, 别再 revoke
   else discardPrefetch();                  // 其余情况旧预取作废
-  discardNetworkRetry();                   // 断网挂起的重试跟旧曲作废 (1.8.87)
+  if (typeof discardNetworkRetry === "function") discardNetworkRetry();  // 1.8.87
   renderPlayerChrome();
   // 队列没开着就不整页重铺 (翻开时会现铺) —— innerHTML 大重建在主线程,
   // 切歌那一拍挤上去, 封面 3D 落定的动画跟着掉帧 (1.8.61 修「切歌很卡」)
