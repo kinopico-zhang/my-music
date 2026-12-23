@@ -22,9 +22,9 @@
 /* global audioElement, autoCache, autoCacheEnabled, currentTrack, downloads,
           downloadsEnabled, noteAudioSourceChanged, startAudio, toast */
 /* exported discardNetworkRetry, directStreamURL, loadSequence,
-            notePlaybackFailed, notePlaybackSucceeded,
+            notePlaybackFailed, notePlaybackSucceeded, pendingNetworkRetry,
             playerUpgradeDownloadedSource, playingObjectURL,
-            resolveTrackSource, trackLocalCached */
+            resolveTrackSource, retryAfterNetworkDrop, trackLocalCached */
 
 let playingObjectURL = "";   // audio 正在用的 blob 源; 换曲时 revoke (一首几十 MB, 攒着会撑爆手机内存)
 let loadSequence = 0;        // 换源解析的过站号: 快速连切, 旧的解析回来直接作废

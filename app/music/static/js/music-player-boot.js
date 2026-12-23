@@ -11,9 +11,11 @@ playerStateServerBackfill();   // 1.8.142: 本地档没了从服务端捞 (异�
 // 时对时间轴: 这行之后紧跟着的行为都是同一会话的故事
 // 1.8.153 打点带播放器版本 (动态取 audio-events 的 ?v=, 不手抄): 排障时
 // 一眼看出这局跑的哪版代码 (用户令「日志里加上前端版本号就知道有没有重启」)
-const playerScript = document.querySelector(
-  'script[src*="music-player-audio-events.js"]');
-const playerVer = (playerScript && playerScript.src.match(/[?&]v=(\d+)/) || [])[1];
+const scriptVer = (needle) => {
+  const el = document.querySelector(`script[src*="${needle}"]`);
+  return (el && el.src.match(/[?&]v=(\d+)/) || [])[1];
+};
 logPlayback("boot", (currentTrack
   ? `开局恢复 #${currentTrack.track_id} @ ${Math.round(audioElement().currentTime)}s`
-  : "开局无现场") + ` · 播放器 v${playerVer || "?"}`);
+  : "开局无现场") + ` · 播放器 v${scriptVer("music-player-audio-events.js")
+    || "?"} 兜底 v${scriptVer("music-player-sources.js") || "?"}`);

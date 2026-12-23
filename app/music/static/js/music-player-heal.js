@@ -13,7 +13,8 @@
 "use strict";
 /* global audioElement, createGhostHealDetector, currentTrack,
           fakeEndedStreak: writable, isStarvedPause, lastInterruptAt: writable,
-          logPlayback, scrubbing: writable, unlockPlay, updatePlayButtons */
+          logPlayback, pendingNetworkRetry: writable, retryAfterNetworkDrop,
+          scrubbing: writable, unlockPlay, updatePlayButtons */
 /* exported maybeHealGhostPlayback, healStarvedPause */
 
 const ghostHeal = createGhostHealDetector();   // 1.8.145 出声路上的幽灵自愈判定
@@ -39,7 +40,10 @@ function maybeHealGhostPlayback() {
 // 第二驱动 (1.8.147): 30 秒一拍 (E2E 可用 __GHOST_POLL_MS 调快)。挂顶层
 // 不进 bind —— 判定自带闸 (无曲/拖条/用户暂停都不动手), 谁先醒谁采样。
 const healPollMs = Number(window.__GHOST_POLL_MS) || 30000;
-setInterval(maybeHealGhostPlayback, healPollMs);
+setInterval(() => {
+  maybeHealGhostPlayback();
+  if (pendingNetworkRetry) retryAfterNetworkDrop();   // 1.8.154 唤醒拍重试
+}, healPollMs);
 
 
 /** 饥饿型 pause 的立即自愈 (1.8.152): noteAudioPaused 认出打断后过一嘴 —

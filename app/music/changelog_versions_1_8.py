@@ -8,6 +8,14 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.154", date="2026-12-23", items=[
+    ChangelogItem(kind="修复", text="继续修后台放着放着就停: 换歌那一拍"
+                                   "如果系统没接住新歌, 此前的自动重试排"
+                                   "的是倒计时, 而被冻住的应用倒计时是停"
+                                   "的, 等于永远等不到 —— 现在巡视器每醒"
+                                   "一拍也顺手试一把 (系统肯给应用醒的机"
+                                   "会就续上), 回到前台的那一下也立刻试"),
+]),
     ChangelogVersion(version="1.8.153", date="2026-12-23", items=[
     ChangelogItem(kind="修复", text="接着修后台放着放着就停: 上一版修了"
                                    "「播着断」, 这版补上「切歌瞬间断」"

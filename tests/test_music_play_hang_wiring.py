@@ -58,7 +58,7 @@ def test_music_play_hang_watchdog_wiring():
     assert "Number(window.__PLAY_HANG_MS) || 5000" in watchdog_js
     # ② 第二驱动: 慢轮询 (生产 30 秒, E2E __GHOST_POLL_MS 调快), 住 heal
     assert "Number(window.__GHOST_POLL_MS) || 30000" in heal_js
-    assert "setInterval(maybeHealGhostPlayback, healPollMs);" in heal_js
+    assert "setInterval(() => {" in heal_js   # 1.8.154 包裹形态: 内部两驱动
     # 快驱动照旧: timeupdate 每拍过判定 (audio-events 原位)
     assert "maybeHealGhostPlayback();" in audio_js
     # 加载序: 判定器 → 看门狗 → 驱动 → audio-events (定义先于使用)
@@ -68,7 +68,7 @@ def test_music_play_hang_watchdog_wiring():
         < html.index("js/music-player-heal.js") \
         < html.index("js/music-player-audio-events.js")
     assert 'js/music-player-play-watchdog.js?v=1"' in html
-    assert 'js/music-player-heal.js?v=2"' in html
+    assert 'js/music-player-heal.js?v=3"' in html
     # ③ 打点铺满: 播停键点按 (元素当时态进 detail) / 重挂 / 播完 / 元素错
     assert 'logPlayback("tap"' in queue_js
     assert 'logPlayback("unlock"' in audio_js
@@ -85,7 +85,7 @@ def test_music_play_hang_watchdog_wiring():
     # 本批升号 (内容变了, 缓存家法)
     assert 'js/music-player-audio-events.js?v=26"' in html
     assert 'js/music-playback-log.js?v=2"' in html
-    assert 'js/music-player-boot.js?v=5"' in html
+    assert 'js/music-player-boot.js?v=6"' in html
     assert 'js/music-player-persistence.js?v=8"' in html
     assert 'js/music-player-queue.js?v=16"' in html
 
@@ -143,7 +143,36 @@ def test_music_boot_log_carries_player_version():
     boot_js = (MUSIC_STATIC / "js" / "music-player-boot.js"
                ).read_text(encoding="utf-8")
     html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
-    assert 'script[src*="music-player-audio-events.js"]' in boot_js
-    assert "playerVer" in boot_js
-    assert "` · 播放器 v${playerVer || \"?\"}`" in boot_js
-    assert 'js/music-player-boot.js?v=5"' in html
+    assert "const scriptVer = (needle) =>" in boot_js
+    assert 'script[src*="${needle}"]' in boot_js
+    assert "播放器 v${scriptVer(\"music-player-audio-events.js\")" in boot_js
+    assert 'js/music-player-boot.js?v=6"' in html
+
+
+def test_music_pending_retry_driven_by_slow_poll():
+    """1.8.154 挂起重试第三驱动 (切歌空窗冻死案「又停了」2026-12-23 11:17):
+    #5007 短曲自然播完切 #5008, 换源那拍 play 在后台被拒 (1.8.76 时代就
+    在对抗的 iOS 偶发坑) → error → armNetworkRetry 挂 3 秒 timer →
+    **timer 在冻结页面永不触发** (1.8.153 撤了前台闸, 但 timer 本身冻死,
+    零打点实锤) —— 慢轮询的 interval 被 iOS 唤醒拍补跑 (1.8.147 验证过
+    的机制) 顺手驱动 pendingNetworkRetry 重试: 页面只要醒着一拍就试一把。
+    回前台路 (visibilitychange 即刻重试) 照旧双保险。"""
+    heal_js = (MUSIC_STATIC / "js" / "music-player-heal.js"
+               ).read_text(encoding="utf-8")
+    html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
+    assert "if (pendingNetworkRetry) retryAfterNetworkDrop();" in heal_js
+    assert heal_js.index("maybeHealGhostPlayback();") \
+        < heal_js.index("if (pendingNetworkRetry)")
+    assert 'js/music-player-heal.js?v=3"' in html
+
+
+def test_music_boot_log_carries_dual_version():
+    """1.8.154 boot 版本打点带双版本: 单取 audio-events ?v= 有歧义 (1.8.152/
+    153 audio-events 都 v26, 分不清), 拼上 sources 的 ?v= (兜底域, 本批
+    每修都有升) —— 「播放器 v26 兜底 v7」一眼定位跑的哪批。"""
+    boot_js = (MUSIC_STATIC / "js" / "music-player-boot.js"
+               ).read_text(encoding="utf-8")
+    assert 'script[src*="${needle}"]' in boot_js
+    assert '兜底 v${scriptVer("music-player-sources.js")' in boot_js
+    assert 'js/music-player-boot.js?v=6"' in (MUSIC_STATIC / "music.html"
+                                              ).read_text(encoding="utf-8")
