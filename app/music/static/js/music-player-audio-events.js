@@ -65,8 +65,9 @@ function bindPlayerAudioEvents(audio) {
       return;
     }
     logPlayback("wrap", `#${currentTrack ? currentTrack.track_id : 0} loop 跳回切歌`);
-    audio.pause();               // 先 pause 再换源 (pause 不关会话)
-    playerNext(true);
+    playerNext(true);   // 1.8.173 不先 pause: 换源本身会掐旧声, pause 只会
+    // 在 swap 前后白开一扇静音窗 —— 系统就趁这窗关会话 (iOS27 VM 实测
+    // 切歌后 play() 被 code=4 连拒死循环的引信); 声音贴着声音换, 会话不松口
   });
   audio.addEventListener("seeked", () => {   // 标记手动 seek (拖条)
     if (scrubbing) manualSeekAt = Date.now();

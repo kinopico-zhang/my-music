@@ -99,12 +99,22 @@ function notePlaybackFailed() {
     updatePlayButtons();
     return;
   }
+  // 1.8.173 code=4 且在后台 = 会话被系统关掉的拒答, 重挂只会再被拒
+  // (WebKit 173332: 后台拒重开) 还白开死窗烧电; 立旗收手, 回前台
+  // visibilitychange 的续播接手 (用户回前台 = 一秒内自己响)
+  if (document.hidden && audio.error && audio.error.code === 4) {
+    playInterrupted = true;
+    updatePlayButtons();
+    return;
+  }
   retried = true;
   playInterrupted = true;                  // 立旗: 回前台恢复也能救
   unlockPlay().catch(() => updatePlayButtons());   // 立即一发 (timer 会冻)
   clearTimeout(retryTimer);
   retryTimer = setTimeout(() => {
     retryTimer = 0;
+    const a = audioElement();              // 到点还挂在后台 code=4: 等回前台
+    if (document.hidden && a.error && a.error.code === 4) return;
     unlockPlay().catch(() => updatePlayButtons()); // 冻不死就再兜一发
   }, 3000);
 }

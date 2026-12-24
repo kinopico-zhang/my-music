@@ -11,6 +11,16 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.173", date="2026-12-24", items=[
+    ChangelogItem(kind="修复", text="修了整张播放列表放不完就断 (iOS 27 "
+                                   "虚拟机上完整复现): 切到下一首的瞬间, "
+                                   "旧歌和新歌之间有一小段人为制造的安静, "
+                                   "系统就趁这空档把播放通道关了, 新歌的播"
+                                   "放请求被连着拒、应用还反复硬试 —— 现在"
+                                   "换歌不再先暂停 (声音贴着声音无缝换, 通"
+                                   "道全程不松口), 后台遇到这种被拒也不再"
+                                   "硬试烧电, 回到前台自己接上继续放"),
+]),
     ChangelogVersion(version="1.8.172", date="2026-12-23", items=[
     ChangelogItem(kind="修复", text="终于找到「后台放完一首就停」的官方机"
                                    "理并按社区验证过的正解重做: 系统在歌播"

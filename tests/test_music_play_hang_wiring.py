@@ -95,3 +95,27 @@ def test_music_declared_globals_all_defined():
     assert not missing, f"声明了但全仓无定义 (运行时 ReferenceError): {missing}"
 
 
+
+
+def test_music_wrap_switch_holds_session():
+    """1.8.173 修整张列表放不完就断 (iOS 27 虚拟机完整复现, 用户令「要
+    能够完整的播放列表」): 切歌先 pause 会在换源前白开一扇静音窗 —— 系
+    统趁窗关会话, 新歌 play() 被 code=4 连拒成死循环 (每发重挂还把死窗
+    越开越宽); 两刀: ① wrap 切歌撤 pause (声音贴着声音换, 换源本身掐
+    旧声); ② 后台遇 code=4 立旗收手不扑腾, 回前台续播接手。断言接线防
+    回潮 (E2E 见 test_background_code4_bails)。"""
+    audio_js = (MUSIC_STATIC / "js" / "music-player-audio-events.js"
+                ).read_text(encoding="utf-8")
+    core_js = (MUSIC_STATIC / "js" / "music-player-core.js"
+               ).read_text(encoding="utf-8")
+    html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
+    # ① wrap 处 logPlayback 直接 playerNext, 中间不得出现 pause
+    wrap_at = audio_js.index("loop 跳回切歌")
+    next_at = audio_js.index("playerNext(true);", wrap_at)
+    assert "audio.pause()" not in audio_js[wrap_at:next_at]
+    # ② 后台 code=4 闸在位 (收手不扑腾) 且 timer 到点也复检同一闸
+    assert "document.hidden && audio.error && audio.error.code === 4" in core_js
+    assert "document.hidden && a.error && a.error.code === 4" in core_js
+    # 升号集 (毒缓存家法: 动了必升, 测试钉跟走)
+    assert 'js/music-player-audio-events.js?v=39"' in html
+    assert 'js/music-player-core.js?v=4"' in html
