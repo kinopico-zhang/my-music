@@ -2,6 +2,11 @@
 // + 实例 + 预取落盘入口。门与手动下载同一道 (downloadsEnabled: HTTPS +
 // Cache API) —— 明文环境整个功能收起。预取字节顺手进这仓 (autoCacheStash),
 // 播放换源优先本地直读 (music-player-sources 的 localBlobFor), 不再走网络。
+// 2026-12-25 v3→v4 再换代: NAS 音乐卷 12-14 起硬盘掉线坏读, 这窗口里
+// 听过的歌被截断字节进了仓 (42 秒的歌手机只存到 18 秒, 播到尾巴假
+// 「播完」+ 重挂被拒成死循环 —— 用户实报「第一首都播不完」); 库已搬
+// 新卷字节全健康, v3 仓照 1.8.98 的路子整仓清掉换血; 手动下载仓不牵连
+// (坏窗口里手动下过的, UI 里删了重下)。
 // 1.8.98 换代清仓: 服务端修过的歌 (音频文件换了新字节), 手机里这仓的旧
 // 字节会一直压着不放 (没有逐首清除的口) —— 仓一代一跳, 旧代整仓清掉,
 // 索引自愈 (autocache.blob 字节没了自动出账), 听过自动回填; 手动下载仓
@@ -29,7 +34,7 @@
 // 同一道门: 没有下载能力 (明文 HTTP / 无 Cache API) 就没有自动缓存
 const autoCacheEnabled = downloadsEnabled;
 
-const AUTO_CACHE = "music-autocache-v3";
+const AUTO_CACHE = "music-autocache-v4";
 const AUTO_INDEX_KEY = "music-autocache";
 const AUTO_CACHE_MAX_BYTES = 2 * 1024 * 1024 * 1024;   // 2GB 封顶, LRU 自动让位
 

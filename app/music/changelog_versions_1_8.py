@@ -11,6 +11,15 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.174", date="2026-12-25", items=[
+    ChangelogItem(kind="修复", text="修了「第一首都播不完」(42 秒的歌 18 秒"
+                                   "就报完然后整个停住): 服务器硬盘坏的那几"
+                                   "天里, 手机缓存下来的歌被截了尾巴 —— 半"
+                                   "首的坏字节一直压在缓存里赶不走, 每次播"
+                                   "都半途夭折; 现在这批坏缓存整仓作废, 下"
+                                   "次打开应用自动清掉重新拉完整的 (那几天"
+                                   "手动下载过的歌, 删掉重下一次就新了)"),
+]),
     ChangelogVersion(version="1.8.173", date="2026-12-24", items=[
     ChangelogItem(kind="修复", text="修了整张播放列表放不完就断 (iOS 27 "
                                    "虚拟机上完整复现): 切到下一首的瞬间, "
