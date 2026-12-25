@@ -1,14 +1,12 @@
-// music-downloads-integration — My Music 离线下载接线: 能力探测/浏览器适配器/下载实例, 行内下载标, 全部下载。
-// 拆自 music.js (结构化重构: 代码逐字节未动, 经典脚本按 music.html 里的顺序加载, 跨模块引用走全局)。
+// music-downloads-integration — 离线下载接线: 能力探测/适配器/实例/行内标/全部下载 (拆自 music.js, 全局引用)。
 "use strict";
 /* global $, ICON_CANCEL, ICON_DOWNLOAD, createDownloads, currentRoute,
-          downloadsSupported, refreshDownloadsBody, toast */
+          downloadsSupported, logPlayback, refreshDownloadsBody, toast */
 /* exported DOWNLOAD_CACHE, cancelDownloadAll, downloadAllFromUI,
             downloadMarkHTML, downloadRingHTML, downloadTrackFromUI, downloads,
             downloadsEnabled, syncDownloadIcons */
 
 // ------------------------------------------------------------ 下载 (离线)
-
 // 离线下载要安全上下文 (HTTPS/localhost): 明文环境整个功能收起来
 const downloadsEnabled = downloadsSupported({
   secureContext: window.isSecureContext,
@@ -29,7 +27,10 @@ function browserDownloadAdapters() {
     writeIndex(entries) {
       try {
         localStorage.setItem(DOWNLOAD_INDEX_KEY, JSON.stringify(entries));
-      } catch (_error) { /* 存满了: 已下的字节还在缓存里, 只是列表丢了 */ }
+      } catch (_error) {   // 1.8.179 留痕: 删「总是失败」真凶在这行
+        logPlayback("dl-index-write-failed", `${(_error && _error.name) || "?"}:`
+          + ` ${((_error && _error.message) || String(_error)).slice(0, 50)}`);
+      }
     },
     async downloadBody(url, onProgress, signal) {
       const response = await fetch(url, { signal });
@@ -63,8 +64,7 @@ function browserDownloadAdapters() {
       await cache.delete(url);
     },
     async cacheSize(url) {
-      const cache = await caches.open(DOWNLOAD_CACHE);
-      const response = await cache.match(url);
+      const response = await (await caches.open(DOWNLOAD_CACHE)).match(url);
       return response ? (await response.blob()).size : 0;
     },
     async cacheRead(url) {              // 1.8.59 播放直读: 不绕 SW
@@ -142,8 +142,7 @@ async function downloadTrackFromUI(track) {
   }
 }
 
-// 正在跑的批量下载 { cancelled, currentId }: 下载全部键的取消 (1.8.50
-// 用户点名「全部下载按钮变成取消按钮」) 和已下载页删在下那首, 都靠它叫停
+// 正在跑的批量下载 { cancelled, currentId }: 下载全部键的取消 (1.8.50) 和已下载页删在下那首都靠它叫停
 let downloadAllJob = null;
 
 /** 整批叫停: 连在下的那首一起掐断, 已下完的不动; 提示由批量循环自己报。 */

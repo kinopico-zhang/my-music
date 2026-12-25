@@ -27,7 +27,8 @@
 // 一定挑后台, 正翻着列表也能被清); 顺手把写死的仓名换 DOWNLOAD_CACHE
 // 常量。播放入口的谎报出账在 music-player-sources 的 localBlobFor。
 "use strict";
-/* global createAutoCache, downloads, downloadsEnabled, DOWNLOAD_CACHE */
+/* global createAutoCache, describeStorageError, downloads,
+          downloadsEnabled, logPlayback, DOWNLOAD_CACHE */
 /* exported autoCache, autoCacheEnabled, autoCachePersisted, autoCacheStash,
             reconcileLocalAudioStoresSoon */
 
@@ -59,7 +60,12 @@ function browserAutoCacheAdapters() {
     writeIndex(entries) {
       try {
         localStorage.setItem(AUTO_INDEX_KEY, JSON.stringify(entries));
-      } catch (_error) { /* 存满了: 索引丢了这套缓存就当不存在 */ }
+      } catch (_error) {
+        // 1.8.179 留痕: 索引写失败原文进打点 (此前静默, 写入层真错看不见)
+        logPlayback("index-write-failed",
+                    `${(_error && _error.name) || "?"}:`
+                    + ` ${((_error && _error.message) || String(_error)).slice(0, 50)}`);
+      }
     },
     async cachePut(url, body, contentType) {
       const cache = await caches.open(AUTO_CACHE);
@@ -85,10 +91,16 @@ const autoCache = autoCacheEnabled
       { maxBytes: AUTO_CACHE_MAX_BYTES })
   : null;
 
-/** 预取字节顺手落盘 (fire-and-forget): 失败/没实例都不挡预取主路。 */
+/** 预取字节顺手落盘 (fire-and-forget): 失败不挡预取主路, 但 1.8.179 起
+    失败原文进打点 (stash-failed) —— 此前静默吞掉, 写入层真错永远看不
+    见 (用户令「先查明写入层什么问题」); 顺手记 localStorage 余量。 */
 function autoCacheStash(trackId, blob) {
   if (!autoCache) return;
-  autoCache.put(trackId, blob).catch(() => {});
+  autoCache.put(trackId, blob).catch((error) => {
+    window.__musicStashFailAt = Date.now();   // 1.8.179 预取冷却起点 (prefetch 读)
+    logPlayback("stash-failed",
+                `#${trackId} ${describeStorageError(error)}`);
+  });
 }
 
 // ------------------------------------------------------------ 1.8.101 存储保卫

@@ -41,7 +41,9 @@ def test_music_autocache_wiring():
     # v2 仓里的旧 14-bit 噪声字节照 1.8.98 的路子整仓清掉 (并行线收口)
     assert '"music-autocache-v4"' in integration_js
     assert '"music-autocache"' in integration_js
-    assert "autoCache.put(trackId, blob).catch(() => {});" in integration_js
+    assert "autoCache.put(trackId, blob).catch((error) => {" in integration_js
+    # 1.8.179 写入层仪表: stash 失败原文进打点 (此前静默吞掉)
+    assert 'logPlayback("stash-failed"' in integration_js
     # 1.8.98 换代清仓: 旧代整仓清 (前缀认仓, 新仓除外), 没收 Cache API 的
     # 环境不炸 (window.caches 兜底); 命中的字节没了索引自愈 (autocache.blob)
     assert 'if (window.caches) {' in integration_js

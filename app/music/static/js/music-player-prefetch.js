@@ -18,6 +18,9 @@ const PREFETCH_HORIZON_S = 60;
     下一首进 prefetched 槽秒切, 其余 autoCacheStash; 当前曲走流也补拉。 */
 function prefetchNextTrack() {
   if (!playQueue || playQueue.repeat === "one") return;   // 单曲循环没有"下一曲"
+  // 1.8.179 预取冷却: 落库刚失败 (写入层报错) 60 秒内不再拉 —— 带宽留给
+  // 正在播的那首 (真机实锤: 预取死循环重拉同一首 6 次, 播放被饿死在 8 秒)
+  if (Date.now() - (window.__musicStashFailAt || 0) < 60000) return;
   const upcoming = queueUpcoming(playQueue);   // [当前, next, next2, ...]
   const audio = audioElement();
   let horizon = Math.max(0,
