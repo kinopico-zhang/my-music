@@ -89,6 +89,7 @@ function renderDownloadsBody(body) {
       </span>
       <span class="dl-actions">
         <button class="dl-clear" id="dl-select-delete" hidden aria-label="删除选中"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l.7 12.5h9.6l.7-12.5M10 10.5v6M14 10.5v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button class="dl-clear" id="dl-select-all" hidden>全选</button>
         <button class="dl-clear" id="dl-select-toggle">多选</button>
       </span>
     </div>

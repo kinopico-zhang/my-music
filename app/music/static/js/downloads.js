@@ -59,7 +59,10 @@ function createDownloads(adapters) {
   const listeners = [];
   const notify = () => { for (const listener of listeners) listener(); };
 
-  const streamURL = (trackId) => `/music/media/stream/${trackId}`;
+  // 1.8.178 下载仓键升代: 坏盘窗口的截断毒字节全部作废 —— 键变了旧条目
+  // 永远 miss → 播放/预取自动回网络 (索引残留行由 localBlobFor 谎报自愈
+  // 出账, 删不删得掉都无所谓)。下一代再换 ?v=3 即可。
+  const streamURL = (trackId) => `/music/media/stream/${trackId}?v=2`;
 
   /** 索引读出来先洗一遍 (坏行丢弃), 顺手按下载时刻倒序。 */
   function indexEntries() {

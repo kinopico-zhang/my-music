@@ -11,6 +11,14 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.178", date="2026-12-25", items=[
+    ChangelogItem(kind="新增", text="设置里加了一键「清空缓存」: 之前那批"
+                                   "坏盘时代的坏字节, 单首删总失败 —— 现在"
+                                   "整个缓存仓一次端掉 (另一条删除通道), 而"
+                                   "且缓存键同步换代, 就算删不掉的坏字节也"
+                                   "永远读不到、播放自动走服务器拿完整的;"
+                                   "多选删除时加了「全选」一键勾满"),
+]),
     ChangelogVersion(version="1.8.177", date="2026-12-25", items=[
     ChangelogItem(kind="修复", text="修了「切到坏字节那首后下一首 1 秒就"
                                    "无声死」: 换歌和上一首的收尾重试在同一"

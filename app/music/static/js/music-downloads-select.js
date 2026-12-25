@@ -5,7 +5,7 @@
 // 模式/勾选住本模块 —— 正文整页重铺后由 syncDownloadsSelect 按 state
 // 补勾 (music-library-views 调)。
 "use strict";
-/* global downloads, toast */
+/* global downloads, logPlayback, toast */
 /* exported bindDownloadsSelect, syncDownloadsSelect */
 
 let dlSelecting = false;         // 选择模式开关 (开页复位)
@@ -36,12 +36,25 @@ function bindDownloadsSelect(target) {
   target.addEventListener("click", (event) => {
     const toggle = event.target.closest("#dl-select-toggle");
     const remove = event.target.closest("#dl-select-delete");
+    const selectAll = event.target.closest("#dl-select-all");
     if (toggle) {
       dlSelecting = !dlSelecting;
       if (!dlSelecting) dlSelected.clear();  // 完成退出: 勾选不留到下一场
     } else if (remove) {
       deleteSelected(target);
       return;
+    } else if (selectAll && dlSelecting) {
+      // 1.8.178 全选 (用户点名): 一键勾满全部可删行 (下载中的本来就
+      // 不参与); 再点一次 = 全清 (反悔口)
+      const body = target.querySelector("#dl-pane-body");
+      const rows = body ? [...body.querySelectorAll("[data-dl-row]")]
+        .filter((row) => !row.classList.contains("busy")) : [];
+      const allOn = rows.length > 0
+        && rows.every((row) => dlSelected.has(Number(row.dataset.dlRow)));
+      dlSelected.clear();
+      if (!allOn) {
+        for (const row of rows) dlSelected.add(Number(row.dataset.dlRow));
+      }
     } else {
       return;
     }
@@ -54,16 +67,24 @@ async function deleteSelected(target) {
   if (!dlSelected.size) return;
   if (!window.confirm(`删除选中的 ${dlSelected.size} 首?`)) return;
   let failed = 0;
+  let firstError = "";
   for (const trackId of dlSelected) {
     try {
       await downloads.removeDownload(trackId);   // 每删一首触发一次重铺
     } catch (_error) {
       failed += 1;                               // 单首失败不断批
+      if (!firstError) {
+        firstError = String((_error && _error.message) || _error).slice(0, 60);
+      }
     }
+  }
+  if (failed) {
+    logPlayback("delete-failed",   // 1.8.178 批删失败留痕 (首错原因进日志)
+                `${failed} 首未删: ${firstError}`);
+    toast(`有 ${failed} 首没删掉, 再试一次`);
   }
   dlSelecting = false;
   dlSelected.clear();
-  if (failed) toast(`有 ${failed} 首没删掉, 再试一次`);
   syncDownloadsSelect(target.querySelector("#dl-pane-body"));
 }
 
@@ -75,6 +96,8 @@ function syncDownloadsSelect(body) {
   if (toggle) toggle.textContent = dlSelecting ? "完成" : "多选";
   const remove = body.querySelector("#dl-select-delete");
   if (remove) remove.hidden = !dlSelected.size;   // 勾中了才出垃圾桶 (1.8.17)
+  const selectAll = body.querySelector("#dl-select-all");
+  if (selectAll) selectAll.hidden = !dlSelecting;   // 1.8.178 选择模式里才露
   for (const row of body.querySelectorAll("[data-dl-row]")) {
     row.classList.toggle("sel", dlSelected.has(Number(row.dataset.dlRow)));
   }

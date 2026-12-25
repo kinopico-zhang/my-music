@@ -4,7 +4,7 @@
 // (自助改名/改密码) 拆去 music-settings-account.js。拆自 music.js, 住推入层
 // (菜单「设置」进来), 渲染目标由调用方给。
 "use strict";
-/* global checkScanStatus, escapeHTML, fetchJSON,
+/* global appendCacheWipe, checkScanStatus, escapeHTML, fetchJSON,
           renderChangelogView, renderSettingsAccount, renderStatsView,
           toast, userRescanPending: writable */
 /* exported renderSettingsView, userRescanPending */
@@ -73,6 +73,7 @@ async function renderSettingsView(target) {
     </div>
     ${saveRow}` : "";                     // 普通账号: 通用页只剩账号块
   renderSettingsAccount(page("general"), me);   // 账号块插最前 (1.8.57)
+  appendCacheWipe(page("general"), target);     // 1.8.178 一键清空缓存 (住 cache 模块)
   if (!editable) return;                         // 下面的表单只在管理员位
   // 歌词厂商 (1.8.57 用户点名「多提供几个厂商」): 空键 = 自动依次试;
   // 老库存了 auto/没见过的键也归「自动」, 别让键上没灯
@@ -158,8 +159,7 @@ async function renderSettingsView(target) {
 
 /** 页签 ↔ 滑动互切 (搜索页 bindSearchTabs 同款): 点页签滑过去,
     手滑到哪页点亮哪页。 */
-function bindSetTabs(target) {
-  const body = target.querySelector("#settings-body");
+function bindSetTabs(target) {  const body = target.querySelector("#settings-body");
   const tabs = target.querySelector("#set-tabs");
   const highlight = (index) => {
     tabs.querySelector(".on").classList.remove("on");
