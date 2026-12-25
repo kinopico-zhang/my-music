@@ -117,5 +117,5 @@ def test_music_wrap_switch_holds_session():
     assert "document.hidden && audio.error && audio.error.code === 4" in core_js
     assert "document.hidden && a.error && a.error.code === 4" in core_js
     # 升号集 (毒缓存家法: 动了必升, 测试钉跟走)
-    assert 'js/music-player-audio-events.js?v=41"' in html
+    assert 'js/music-player-audio-events.js?v=42"' in html
     assert 'js/music-player-core.js?v=4"' in html

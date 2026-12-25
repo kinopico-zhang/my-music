@@ -19,6 +19,7 @@
 let lastKnownTime = 0;    // 最后推进位置 (死亡报告观测用)
 let endedRetries = 0;    // 提前 ended 的重挂次数 (出声复位; 2 次后放行切歌)
 let truncatedRefetched = false;   // 1.8.175 本曲已截断换血一次 (防死循环)
+let srcChangedAt = 0;     // 1.8.177 换源时刻 (陈货 ended 判废: 竞态绞杀元凶)
 let lastTick = 0;       // 上拍位置 (wrap 判定: from > 3 且 to < 1.5)
 let manualSeekAt = 0;   // 最近一次手动 seek (拖条不算播完跳回)
 let lastAdvanceAt = 0;  // 1.8.176 位置最近一次真推进 (饿死判定用)
@@ -27,6 +28,7 @@ let lastAdvanceAt = 0;  // 1.8.176 位置最近一次真推进 (饿死判定用)
 function noteAudioSourceChanged() {
   resetHealState();
   truncatedRefetched = false;
+  srcChangedAt = Date.now();
 }
 
 function bindPlayerAudioEvents(audio) {
@@ -104,6 +106,14 @@ function bindPlayerAudioEvents(audio) {
     highlightActiveLyric();
   });
   audio.addEventListener("ended", () => {
+    // 1.8.177 陈货 ended 判废 (真机 14:48 案: #5009 毒字节尾上 wrap 切歌
+    // 与提前 ended 重试同时出手, 两路 play 打架把元素绞死, 下一首 1.7s 无
+    // 声亡): 换源后 1.5 秒内到的 ended 是旧源的残事件 —— 丢弃, 让换源
+    // 那条路独自走完 (真机的自然尾 ended 在曲中加载数分钟后才来, 不误伤)
+    if (Date.now() - srcChangedAt < 1500) {
+      logPlayback("stale-ended-drop", "换源残事件");
+      return;
+    }
     // iOS 解码偶发提前 ended (20:09 案: 26.5/114 「完」, 音频停=通道死,
     // 后续全拒): 没到库长就报完 = 假完, 重挂续播 (≤2 次, 之后放行切歌)
     const total = playbackDuration();
