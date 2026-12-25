@@ -11,6 +11,15 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.180", date="2026-12-25", items=[
+    ChangelogItem(kind="修复", text="修了「短歌无限重播不切下一首」: 换歌"
+                                   "的判定门槛写死了「播过 3 秒才算」, 3 秒"
+                                   "左右的短歌 (游戏原声里很多) 最后一拍进"
+                                   "度停在 2.9 秒, 差 0.1 秒就差过门槛, 换"
+                                   "歌信号永远不触发, 这首歌就无限循环 —— "
+                                   "现在门槛跟歌的长短走, 短歌播过一半就"
+                                   "算, 不再卡住"),
+]),
     ChangelogVersion(version="1.8.179", date="2026-12-25", items=[
     ChangelogItem(kind="修复", text="追查「清空缓存后播放 8 秒就停」: 预取"
                                    "存不进缓存时会在蜂窝上死循环重拉同一首"

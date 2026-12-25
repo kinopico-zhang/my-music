@@ -63,7 +63,11 @@ function bindPlayerAudioEvents(audio) {
   audio.addEventListener("seeking", () => {
     const from = lastTick;
     const to = audio.currentTime;
-    const wrapped = from > 3 && to < 1.5 && from - to > 2
+    // 1.8.180 wrap 门槛适配短曲: from > 3 在 3.2s 的曲上永远差一拍
+    // (最后 timeupdate 落在 2.9s, 差 0.1 秒就到不了门槛 → 单曲死循环,
+    // 真机实报「第二首单曲循环」) — 改为跟时长走: 超过半曲即算播过
+    const fromFloor = Math.min(3, (playbackDuration() || 6) * 0.5);
+    const wrapped = from > fromFloor && to < 1.5 && from - to > Math.min(2, fromFloor)
       && Date.now() - manualSeekAt > 3000;   // 3 秒内拖过条: 是人拖的
     if (!wrapped) return;
     if (playQueue && playQueue.repeat === "one") {
