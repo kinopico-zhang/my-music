@@ -11,6 +11,15 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.179", date="2026-12-25", items=[
+    ChangelogItem(kind="修复", text="追查「清空缓存后播放 8 秒就停」: 预取"
+                                   "存不进缓存时会在蜂窝上死循环重拉同一首"
+                                   " (六次全量), 带宽被它吃光, 正在播的歌被"
+                                   "饿死 —— 现在存不进就冷却一分钟不再拉; 存"
+                                   "储写入的报错原文从此进日志 (之前全被静默"
+                                   "吞掉, 无法诊断), 清空缓存按钮也会顺手做"
+                                   "一次存储体检"),
+]),
     ChangelogVersion(version="1.8.178", date="2026-12-25", items=[
     ChangelogItem(kind="新增", text="设置里加了一键「清空缓存」: 之前那批"
                                    "坏盘时代的坏字节, 单首删总失败 —— 现在"
