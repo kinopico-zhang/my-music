@@ -13,7 +13,7 @@
           prefetchNextTrack, rearmMediaSession, renderTimes, reportPlay,
           resetHealState, savePlayerState, savePlayerStateThrottled,
           scrubbing: writable, startAudio, syncPositionState,
-          updateMediaSession, updatePlayButtons, highlightActiveLyric */
+          unlockPlay, updateMediaSession, updatePlayButtons, highlightActiveLyric */
 /* exported bindPlayerAudioEvents, noteAudioSourceChanged, lastKnownTime */
 
 let lastKnownTime = 0;    // 最后推进位置 (死亡报告观测用)
@@ -21,6 +21,7 @@ let endedRetries = 0;    // 提前 ended 的重挂次数 (出声复位; 2 次后
 let truncatedRefetched = false;   // 1.8.175 本曲已截断换血一次 (防死循环)
 let lastTick = 0;       // 上拍位置 (wrap 判定: from > 3 且 to < 1.5)
 let manualSeekAt = 0;   // 最近一次手动 seek (拖条不算播完跳回)
+let lastAdvanceAt = 0;  // 1.8.176 位置最近一次真推进 (饿死判定用)
 
 /** 换源了 (换曲/缓存升级): 状态旗复位。 */
 function noteAudioSourceChanged() {
@@ -83,6 +84,7 @@ function bindPlayerAudioEvents(audio) {
     audio.addEventListener(eventName, syncPositionState);
   }
   audio.addEventListener("timeupdate", () => {
+    if (audio.currentTime > lastTick + 0.05) lastAdvanceAt = Date.now();
     lastTick = audio.currentTime;
     lastKnownTime = audio.currentTime;
     savePlayerStateThrottled();        // 出声就存档
@@ -155,6 +157,18 @@ function bindPlayerAudioEvents(audio) {
     const a = audioElement();
     if (a.paused && playInterrupted && currentTrack) {
       startAudio().catch(() => updatePlayButtons());
+      return;
+    }
+    // 1.8.176 饿死救援 (真机实报「到 boss 没声音了也不切歌」): 蜂窝连接
+    // 僵死时元素挂着「播放中」但位置冻住 (无错无事件, 只剩预取在空转)
+    // —— 回前台位置 6 秒没推进 + 流源 = 饿死, 重挂流断点续播 (元素
+    // 「播放中」时 startAudio 会空转, 必须走 unlockPlay 的重挂路)
+    if (currentTrack && !a.paused && !a.ended && lastKnownTime > 3
+        && Date.now() - lastAdvanceAt > 6000
+        && !a.src.startsWith("blob:")) {
+      logPlayback("starved-thaw",
+                  `@${Math.round(lastKnownTime)}s 流饿死重挂`);
+      unlockPlay().catch(() => updatePlayButtons());
     }
   });
 

@@ -11,6 +11,14 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.176", date="2026-12-25", items=[
+    ChangelogItem(kind="修复", text="修了「放着放着突然没声音也不切歌」: "
+                                   "手机网络在后台断了线, 播放器还显示在"
+                                   "播但声音和进度全冻住 (没有任何报错, "
+                                   "只能干等); 现在回到应用就自动检查 —— "
+                                   "进度六秒没动过就当场判定是断流, 重新连"
+                                   "上从断的地方接着播"),
+]),
     ChangelogVersion(version="1.8.175", date="2026-12-25", items=[
     ChangelogItem(kind="修复", text="坏字节终于自己会走了: 上一版清了自动"
                                    "缓存, 但手动下载仓里的坏字节还压着 (删"
