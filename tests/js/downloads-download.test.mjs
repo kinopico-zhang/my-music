@@ -34,7 +34,7 @@ test("downloadTrack: 字节进缓存 + 索引落库 + 进度回调 + 通知", as
   };
   assert.equal(await downloads.downloadTrack(TRACK), true);
   assert.deepEqual(calls.puts,
-    [{ url: "/music/media/stream/7", size: 40, contentType: "audio/flac" }]);
+    [{ url: "/music/media/stream/7?v=2", size: 40, contentType: "audio/flac" }]);
   assert.equal(downloads.isDownloaded(7), true);
   assert.equal(downloads.stateOf(7), null);           // 完成后瞬态清掉
   const [entry] = downloads.entries();
@@ -67,15 +67,15 @@ test("downloadTrack: 失败不占位 (图标弹回未下载), 索引不落", asy
   }
 });
 
-test("cachedBlob + 取流直连 (1.8.59): 下载带 direct 标记绕 SW, 缓存键仍光杆; 已下载的直读缓存字节", async () => {
+test("cachedBlob + 取流直连 (1.8.59): 下载带 direct 标记绕 SW, 缓存键带 ?v= 代 (1.8.178) 不带 direct; 已下载的直读缓存字节", async () => {
   const { adapters, calls } = stubAdapters(
     { bodyChunks: [new Uint8Array(30), new Uint8Array(10)] });
   const downloads = createDownloads(adapters);
   assert.equal(await downloads.cachedBlob(7), null);    // 还没下: null
   assert.equal(await downloads.downloadTrack(TRACK), true);
-  assert.deepEqual(calls.fetched, ["/music/media/stream/7?direct=1"]);  // 取流直连
+  assert.deepEqual(calls.fetched, ["/music/media/stream/7?v=2?direct=1"]);  // 取流直连
   assert.deepEqual(calls.puts.map((put) => put.url),
-    ["/music/media/stream/7"]);                         // 缓存键仍光杆
+    ["/music/media/stream/7?v=2"]);                    // 缓存键带代不带 direct
   assert.deepEqual(await downloads.cachedBlob(7), { size: 40 });   // 直读缓存
   await downloads.removeDownload(7);
   assert.equal(await downloads.cachedBlob(7), null);    // 删干净: null
@@ -86,7 +86,7 @@ test("removeDownload: 缓存与索引一起清", async () => {
   const downloads = createDownloads(adapters);
   await downloads.downloadTrack(TRACK);
   await downloads.removeDownload(7);
-  assert.deepEqual(calls.deletes, ["/music/media/stream/7"]);
+  assert.deepEqual(calls.deletes, ["/music/media/stream/7?v=2"]);
   assert.equal(downloads.isDownloaded(7), false);
   assert.deepEqual(downloads.entries(), []);
 });
@@ -103,7 +103,7 @@ test("removeDownload 对下载中的歌 = 取消: 掐断下载, 状态清, 索�
   assert.equal(downloads.stateOf(5), null);
   assert.equal(downloads.isDownloaded(5), false);
   assert.deepEqual(downloads.entries(), []);                     // 索引里没有这一首
-  assert.deepEqual(calls.deletes, ["/music/media/stream/5"]);   // 空删一次, 无妨
+  assert.deepEqual(calls.deletes, ["/music/media/stream/5?v=2"]);   // 空删一次, 无妨
 });
 
 test("removeAll: 已完成的逐首清缓存 + 索引清空, 下载中的一并取消", async () => {
@@ -119,7 +119,7 @@ test("removeAll: 已完成的逐首清缓存 + 索引清空, 下载中的一并�
   await downloads.removeAll();
   assert.equal(await inFlight, false);                           // 取消路径先收尾
   assert.deepEqual([...calls.deletes].sort(),
-    ["/music/media/stream/1", "/music/media/stream/2"]);
+    ["/music/media/stream/1?v=2", "/music/media/stream/2?v=2"]);
   assert.equal(downloads.isDownloaded(1), false);
   assert.equal(downloads.isDownloaded(2), false);
   assert.deepEqual(downloads.entries(), []);                     // 索引空, 在途也清了

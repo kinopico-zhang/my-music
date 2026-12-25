@@ -96,7 +96,8 @@ test("storageUsage: 每首字节数 + 合计 (缓存丢了的按 0)", async () =
   await downloads.downloadTrack({ ...TRACK, track_id: 2 });
   await downloads.downloadTrack({ ...TRACK, track_id: 3 });
   adapters.cacheSize = async (url) =>
-    ({ "/music/media/stream/1": 1000, "/music/media/stream/2": 2048 }[url] || 0);
+    ({ "/music/media/stream/1?v=2": 1000,
+       "/music/media/stream/2?v=2": 2048 }[url] || 0);   // 键形跟 ?v= 代走 (1.8.178 起带代)
   const usage = await downloads.storageUsage();
   assert.equal(usage.totalBytes, 3048);
   assert.deepEqual(usage.entries.map((row) => [row.track_id, row.bytes]),

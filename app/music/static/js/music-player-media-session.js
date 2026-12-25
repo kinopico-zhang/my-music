@@ -20,7 +20,7 @@
 // 会被它丢掉 —— 开机恢复现场挂得早, 点气泡出声时早过点了。挂键位抽成
 // rearmMediaSession, 起播事件 (play/playing) 里都重挂一遍 (幂等)。
 "use strict";
-/* global audioElement, currentTrack, logPlayback, pauseAudio,
+/* global audioElement, currentTrack, logPlayback, noteManualSeek, pauseAudio,
           playbackDuration, playerNext, playerPrevious, startAudio,
           updatePlayButtons */
 /* exported rearmMediaSession, syncPositionState, updateMediaSession */
@@ -147,6 +147,7 @@ function mediaSessionAction(action) {
     default:                              // seekto: 锁屏进度条拖动
       return (details) => {
         if (details && typeof details.seekTime === "number") {
+          noteManualSeek();   // 1.8.181 先记人为 seek: 拖回开头不算播完
           audio.currentTime = details.seekTime;
         }
       };

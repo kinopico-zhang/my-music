@@ -4,7 +4,8 @@
 // 分家 —— 两边都顶着 200 行帽, 按逻辑再切一刀, 代码逐字节未动)。
 "use strict";
 /* exported enhanceSliderTouch, bindScrubber, renderTimes */
-/* global $, playbackDuration, formatPlaybackTime, scrubbing: writable */
+/* global $, noteManualSeek, playbackDuration, formatPlaybackTime,
+          scrubbing: writable */
 
 function enhanceSliderTouch(input) {
   const wrap = document.createElement("div");
@@ -68,6 +69,7 @@ function bindScrubber(audio) {
     if (!scrubbing) return;
     scrubbing = false;
     const total = playbackDuration();
+    noteManualSeek();   // 1.8.181 先记人为 seek 再落点: 拖回开头不算播完
     audio.currentTime = total * Number(scrubber.value) / 1000;
   };
   scrubber.addEventListener("change", applyScrub);

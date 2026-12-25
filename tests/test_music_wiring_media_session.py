@@ -61,4 +61,4 @@ def test_music_media_tap_observability_and_playback_state():
     assert 'navigator.mediaSession.playbackState = audio.paused ? "paused" : "playing";' in js
     assert js.index('navigator.mediaSession.playbackState') < js.index("if (duration <= 0) return;")
     # 升号防中间态缓存 (media-session v9)
-    assert 'js/music-player-media-session.js?v=9"' in html
+    assert 'js/music-player-media-session.js?v=10"' in html

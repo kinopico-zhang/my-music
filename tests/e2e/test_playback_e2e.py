@@ -19,6 +19,8 @@ import wave
 from pathlib import Path
 
 import pytest
+from collections.abc import Iterator
+from typing import Any
 
 PW_PYTHON = "/tmp/pvenv/bin/python"
 
@@ -28,7 +30,7 @@ pytestmark = pytest.mark.e2e
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+        return int(s.getsockname()[1])
 
 
 def _write_wav(path: Path, seconds: float = 6.0) -> None:
@@ -42,7 +44,7 @@ def _write_wav(path: Path, seconds: float = 6.0) -> None:
 
 
 @pytest.fixture(scope="module")
-def e2e_server(tmp_path_factory: pytest.TempPathFactory) -> dict:
+def e2e_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, str]]:
     """uvicorn 测试实例: 隔离库 + 一张真 wav 专辑, 登录后 yield 基址。"""
     if shutil.which("uvicorn") is None and not Path(".venv/bin/uvicorn").is_file():
         pytest.skip("无 uvicorn, 跳过 E2E")
@@ -93,8 +95,12 @@ def e2e_server(tmp_path_factory: pytest.TempPathFactory) -> dict:
                                  headers={"Cookie": f"auth={token}"})
     urllib.request.urlopen(req, timeout=60).read()
     yield {"base": base, "token": token}
-    proc.terminate()
-    proc.wait(timeout=10)
+    proc.terminate()      # TERM 后等 10s, 还赖着就 -9 (页子的 keepalive
+    try:                  # 遥测连接会拖住优雅退出, 同 NAS 看门狗配方)
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=10)
 
 
 @pytest.fixture(scope="module")
@@ -105,7 +111,7 @@ def e2e_browser():
     import sys
     for cand in Path("/tmp/pvenv/lib").glob("python3*/site-packages"):
         sys.path.insert(0, str(cand))   # playwright 住 /tmp/pvenv (纯客户端)
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
     libs = str(Path.home() / "pwlibs/extracted/usr/lib/x86_64-linux-gnu")
     env = {**os.environ, "LD_LIBRARY_PATH": libs}
     with sync_playwright() as pw:
@@ -114,7 +120,7 @@ def e2e_browser():
         browser.close()
 
 
-def _open_player(server: dict, browser) -> object:
+def _open_player(server: dict[str, str], browser: Any) -> Any:
     """登录态打开 /music/ (页面脚本全加载后用 loadTrack 驱动播放 —— E2E
     验的是播放器链路, 不是 UI 点歌; 曲目走真 API 拿)。"""
     ctx = browser.new_context()
@@ -125,7 +131,7 @@ def _open_player(server: dict, browser) -> object:
     return page
 
 
-def _play_first_track(page) -> None:
+def _play_first_track(page: Any) -> None:
     """API 拿第一首, 页面里 loadTrack(track, autoplay) —— E2E 的起播。"""
     page.evaluate("""async () => {
       const r = await fetch("/music/api/tracks?limit=5");
@@ -135,7 +141,7 @@ def _play_first_track(page) -> None:
 
 
 def _current_time(page) -> float:
-    return page.evaluate("document.getElementById('audio').currentTime")
+    return float(page.evaluate("document.getElementById('audio').currentTime"))
 
 
 def test_play_advances(e2e_server, e2e_browser):

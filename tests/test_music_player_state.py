@@ -18,7 +18,6 @@ from app.music import library_database
 from app.music.library_database import (PlayerPosition, PlayerQueue,
                                         session_factory)
 from tests.music_library_helpers import _seed_library
-from tests.music_static_files import MUSIC_STATIC, music_page_shell
 
 QUEUE = [{"id": 1, "title": "曲A"}, {"id": 2, "title": "曲B"}]
 
@@ -135,5 +134,3 @@ def test_startup_ddl_lock_wiring():
     assert service_src.index("with ddl_lock():") < service_src.index(
         "ensure_columns()")            # 建表与补列同锁同段
     assert "fcntl.flock" in engine_src
-
-

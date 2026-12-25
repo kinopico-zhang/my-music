@@ -45,5 +45,3 @@ def test_music_rejected_play_retry_wiring():
     assert "return unlockPlay();" in core_js
     assert "playInterrupted = true;" in events_js
     assert "updateMediaSession();" in events_js
-
-

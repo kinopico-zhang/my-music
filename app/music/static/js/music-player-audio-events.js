@@ -1,9 +1,6 @@
 // music-player-audio-events — audio 元素事件 (1.8.166 极简重写)。
-// 播放/暂停/重试的本体在 music-player-core; 这里只绑事件 + 渲染进度:
-// playing (键位/出声复位) / pause (认系统打断) / ended (切下一首 ——
-// 数据在本地, blob 完整文件 ended 可信, 无需假 ended 闸) / timeupdate
-// (进度 + 深度预取节流 + 存档) / error (3 秒重试一次, core)。
-// 1.8.149~165 的看门狗/幽灵判定/接力裁决/静音垫/解冻归位全退役。
+// 播放/暂停/重试的本体在 music-player-core; 这里只绑事件 + 渲染进度
+// (playing/pause/ended/timeupdate/wrap/error; 1.8.149~165 全退役)。
 "use strict";
 /* global $, audioElement, autoCache, bindScrubber, directStreamURL,
           downloads, enhanceSliderTouch, currentTrack,
@@ -14,14 +11,14 @@
           resetHealState, savePlayerState, savePlayerStateThrottled,
           scrubbing: writable, startAudio, syncPositionState,
           unlockPlay, updateMediaSession, updatePlayButtons, highlightActiveLyric */
-/* exported bindPlayerAudioEvents, noteAudioSourceChanged, lastKnownTime */
+/* exported bindPlayerAudioEvents, noteAudioSourceChanged, noteManualSeek, lastKnownTime */
 
 let lastKnownTime = 0;    // 最后推进位置 (死亡报告观测用)
 let endedRetries = 0;    // 提前 ended 的重挂次数 (出声复位; 2 次后放行切歌)
 let truncatedRefetched = false;   // 1.8.175 本曲已截断换血一次 (防死循环)
 let srcChangedAt = 0;     // 1.8.177 换源时刻 (陈货 ended 判废: 竞态绞杀元凶)
-let lastTick = 0;       // 上拍位置 (wrap 判定: from > 3 且 to < 1.5)
-let manualSeekAt = 0;   // 最近一次手动 seek (拖条不算播完跳回)
+let lastTick = 0;       // 上拍位置 (wrap 判定: 高位跳回 = 播完一圈)
+let manualSeekAt = 0;   // 最近一次人为 seek (拖条/锁屏不算播完跳回)
 let lastAdvanceAt = 0;  // 1.8.176 位置最近一次真推进 (饿死判定用)
 
 /** 换源了 (换曲/缓存升级): 状态旗复位。 */
@@ -29,6 +26,11 @@ function noteAudioSourceChanged() {
   resetHealState();
   truncatedRefetched = false;
   srcChangedAt = Date.now();
+  lastTick = 0;   // 1.8.181 新源上拍清零: 旧源的高位不得再当 wrap 判据
+}
+
+function noteManualSeek() {   // 1.8.181 人为 seek 记号: 拖条/锁屏落点前调, wrap 3 秒豁免
+  manualSeekAt = Date.now();
 }
 
 function bindPlayerAudioEvents(audio) {
@@ -57,30 +59,30 @@ function bindPlayerAudioEvents(audio) {
     logPlayback("interrupt", "pause-unowned");
     updateMediaSession();              // iOS 交出会话后可能丢键位, 重申
   });
-  // 1.8.172 loop 跳回 = 切歌信号 (Andy Yeung 正解): loop=true 永不自然
-  // 结束 (ended 会关会话且后台拒重开); 播到尾浏览器跳回 0 发 seeking —
-  // 同一事件里完成切歌 (不用 timer, 后台 timer 会延迟)
-  audio.addEventListener("seeking", () => {
-    const from = lastTick;
-    const to = audio.currentTime;
-    // 1.8.180 wrap 门槛适配短曲: from > 3 在 3.2s 的曲上永远差一拍
-    // (最后 timeupdate 落在 2.9s, 差 0.1 秒就到不了门槛 → 单曲死循环,
-    // 真机实报「第二首单曲循环」) — 改为跟时长走: 超过半曲即算播过
-    const fromFloor = Math.min(3, (playbackDuration() || 6) * 0.5);
-    const wrapped = from > fromFloor && to < 1.5 && from - to > Math.min(2, fromFloor)
-      && Date.now() - manualSeekAt > 3000;   // 3 秒内拖过条: 是人拖的
-    if (!wrapped) return;
+  // 1.8.172 loop 跳回 = 切歌信号 (loop=true 永不自然结束, 播到尾跳回 0)。
+  // 1.8.181 真机跳回未必派发 seeking (15.8→4.2 零事件实锤) — seeking +
+  // timeupdate 两路都判「高位跳回」; 没判成 wrap 的 seeking 记人为 seek。
+  function fromFloorFor() {
+    return Math.min(3, (playbackDuration() || 6) * 0.5);   // 短曲跟半曲走
+  }
+  function handleWrap() {
+    lastTick = 0;              // 先清上拍: 同一圈跳回只切一次 (两路并发)
     if (playQueue && playQueue.repeat === "one") {
-      playRecorded = false;      // 单曲循环每圈算一遍 (loop 自己跳)
+      playRecorded = false;    // 单曲循环每圈算一遍 (loop 自己跳)
       return;
     }
     logPlayback("wrap", `#${currentTrack ? currentTrack.track_id : 0} loop 跳回切歌`);
-    playerNext(true);   // 1.8.173 不先 pause: 换源本身会掐旧声, pause 只会
-    // 在 swap 前后白开一扇静音窗 —— 系统就趁这窗关会话 (iOS27 VM 实测
-    // 切歌后 play() 被 code=4 连拒死循环的引信); 声音贴着声音换, 会话不松口
-  });
-  audio.addEventListener("seeked", () => {   // 标记手动 seek (拖条)
-    if (scrubbing) manualSeekAt = Date.now();
+    playerNext(true);   // 1.8.173 不先 pause: 静音窗给系统关会话 (code=4 连拒); 声音贴声音换
+  }
+  audio.addEventListener("seeking", () => {
+    const from = lastTick;
+    const to = audio.currentTime;
+    if (from > fromFloorFor() && to < 1.5 && from - to > 2
+        && Date.now() - manualSeekAt > 3000) {
+      handleWrap();
+      return;
+    }
+    manualSeekAt = Date.now();   // 人为/程序 seek: 3 秒内的跳回不算播完
   });
   audio.addEventListener("loadedmetadata", () => {
     renderTimes(audio.currentTime, playbackDuration());
@@ -90,12 +92,15 @@ function bindPlayerAudioEvents(audio) {
     audio.addEventListener(eventName, syncPositionState);
   }
   audio.addEventListener("timeupdate", () => {
+    const prevTick = lastTick;
     if (audio.currentTime > lastTick + 0.05) lastAdvanceAt = Date.now();
     lastTick = audio.currentTime;
+    // 1.8.181 wrap 兜底: 真机跳回有时零事件 (15.8→4.2 实锤), 高位跳回即信号
+    if (prevTick > fromFloorFor() && audio.currentTime < prevTick - 2
+        && Date.now() - manualSeekAt > 3000 && !scrubbing) handleWrap();
     lastKnownTime = audio.currentTime;
     savePlayerStateThrottled();        // 出声就存档
     prefetchNextTrack();               // 深度预取: 保持未来 60s 在本地
-    // 1.8.172: 切歌信号 = loop 跳回 (下方 wrap 监听), 不再赌拍距
     const total = playbackDuration();
     const progress = total > 0
       ? Math.min(1, Math.max(0, audio.currentTime / total)) : 0;
@@ -110,10 +115,9 @@ function bindPlayerAudioEvents(audio) {
     highlightActiveLyric();
   });
   audio.addEventListener("ended", () => {
-    // 1.8.177 陈货 ended 判废 (真机 14:48 案: #5009 毒字节尾上 wrap 切歌
-    // 与提前 ended 重试同时出手, 两路 play 打架把元素绞死, 下一首 1.7s 无
-    // 声亡): 换源后 1.5 秒内到的 ended 是旧源的残事件 —— 丢弃, 让换源
-    // 那条路独自走完 (真机的自然尾 ended 在曲中加载数分钟后才来, 不误伤)
+    // 1.8.177 陈货 ended 判废 (真机 14:48 案: wrap 切歌与提前 ended 重试
+    // 两路 play 打架绞死元素, 下一首 1.7s 无声亡): 换源 1.5s 内的 ended
+    // 是旧源残事件 — 丢弃 (自然尾 ended 在曲中加载数分钟后才来, 不误伤)
     if (Date.now() - srcChangedAt < 1500) {
       logPlayback("stale-ended-drop", "换源残事件");
       return;
@@ -129,9 +133,8 @@ function bindPlayerAudioEvents(audio) {
       startAudio().catch(() => updatePlayButtons());
       return;
     }
-    // 1.8.175 截断换血: 攒满两回提前 ended = 本地字节被截 (真机实锤: 坏盘
-    // 窗口的脏下载/缓存, 42s 只存 18s, 播到假尾就死) —— 逐出两仓 + 换网络
-    // 源从断点续播, 本曲一次 (换完仍假完就放行切歌, 不死循环)
+    // 1.8.175 截断换血: 攒满两回提前 ended = 本地字节被截 (真机实锤: 坏
+    // 盘窗口的脏下载/缓存, 42s 只存 18s) —— 逐出两仓 + 换网络源断点续播
     if (early && !truncatedRefetched) {
       truncatedRefetched = true;
       logPlayback("truncated-refetch",
@@ -174,9 +177,8 @@ function bindPlayerAudioEvents(audio) {
       return;
     }
     // 1.8.176 饿死救援 (真机实报「到 boss 没声音了也不切歌」): 蜂窝连接
-    // 僵死时元素挂着「播放中」但位置冻住 (无错无事件, 只剩预取在空转)
-    // —— 回前台位置 6 秒没推进 + 流源 = 饿死, 重挂流断点续播 (元素
-    // 「播放中」时 startAudio 会空转, 必须走 unlockPlay 的重挂路)
+    // 僵死时元素挂着「播放中」但位置冻住 —— 回前台 6 秒没推进 + 流源
+    // = 饿死, 走 unlockPlay 的重挂路断点续播 (startAudio 会空转)
     if (currentTrack && !a.paused && !a.ended && lastKnownTime > 3
         && Date.now() - lastAdvanceAt > 6000
         && !a.src.startsWith("blob:")) {

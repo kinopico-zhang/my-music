@@ -1,7 +1,6 @@
 """播放打断遥测回传 (1.8.145): 打断全生命周期事件落 jsonl —— 谁登录都能
 报, 字段封顶灌不爆, 超 2MB 滚动 (配方照抄 viewport-doctor)。"""
 import json
-import re
 from pathlib import Path
 
 from app.music.webapp import playback_log_routes
@@ -55,5 +54,3 @@ def test_playback_log_client_sender_wiring():
     # 加载序: 发送器先于 audio-events (logPlayback 定义先于调用)
     assert html.index("js/music-playback-log.js") < html.index(
         "js/music-player-audio-events.js")
-
-

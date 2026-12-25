@@ -28,8 +28,8 @@ def test_music_slider_binding_tolerates_missing_script():
     # 降级记档: 炸了不往上抛 (boot 的存档恢复不能再被连坐), 进打点
     assert 'logPlayback("slider-bind-failed"' in audio_js
     # 毒缓存击穿: 两个引用方都换地址 (music + share)
-    assert 'js/music-player-slider.js?v=2"' in html
-    assert 'js/music-player-slider.js?v=2"' in share_html
+    assert 'js/music-player-slider.js?v=3"' in html
+    assert 'js/music-player-slider.js?v=3"' in share_html
 
 
 def test_music_boot_log_carries_player_version():
@@ -117,5 +117,5 @@ def test_music_wrap_switch_holds_session():
     assert "document.hidden && audio.error && audio.error.code === 4" in core_js
     assert "document.hidden && a.error && a.error.code === 4" in core_js
     # 升号集 (毒缓存家法: 动了必升, 测试钉跟走)
-    assert 'js/music-player-audio-events.js?v=43"' in html
+    assert 'js/music-player-audio-events.js?v=44"' in html
     assert 'js/music-player-core.js?v=4"' in html

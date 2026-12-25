@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_playback_e2e import (  # noqa: E402  (pytest 夹具跨文件复用)
+from test_playback_e2e import (  # type: ignore[import-not-found]  # noqa: E402  夹具跨文件复用
     _open_player, _play_first_track, e2e_browser, e2e_server,
 )
 

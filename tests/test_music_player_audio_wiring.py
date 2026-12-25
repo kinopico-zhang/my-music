@@ -3,7 +3,6 @@
 test_music_player_wiring.py (超 200 行按域分家); 打断/幽灵一域 (1.8.83
 撤自动续播起) 1.8.86 拆去 test_music_player_interrupt_wiring.py。"""
 
-from pathlib import Path
 
 from tests.music_static_files import MUSIC_STATIC
 
@@ -42,5 +41,3 @@ def test_music_scrub_display_uses_library_duration():
     assert 'window.addEventListener("pointerup", release);' in slider_js
     assert 'window.addEventListener("pointercancel", release);' in slider_js
     assert 'bindScrubber(audio);' in audio_js   # 1.8.145 滑杆整块住 slider, 这边接着调
-
-
