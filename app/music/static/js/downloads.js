@@ -152,7 +152,12 @@ function createDownloads(adapters) {
     const controller = aborts.get(trackId);
     if (controller) controller.abort();   // 下载中的: 掐断, 状态由 downloadTrack 收
     await adapters.cacheDelete(streamURL(trackId));
-    writeIndex(indexEntries().filter((entry) => entry.track_id !== trackId));
+    try {
+      writeIndex(indexEntries().filter((entry) => entry.track_id !== trackId));
+    } catch (_error) {
+      // 1.8.175 索引写失败 (存储配额满等) 不算删除失败: 字节已清, 残留的
+      // 索引行走 localBlobFor 的谎报自愈 (下播即出账)
+    }
     notify();
   }
 

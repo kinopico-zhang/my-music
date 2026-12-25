@@ -8,6 +8,7 @@
           bindDownloadsSelect, bindLibraryBody,
           bindSwipeDelete, cancelDownloadAll, downloadRingHTML, downloads,
           downloadsEnabled, escapeHTML, formatBytes, listPlaceholderHTML,
+          logPlayback,
           playerStart, syncDownloadsSelect, toast */
 /* exported playDownloadedRow, refreshDownloadsBody, renderDownloadsBody,
             renderDownloadsPane */
@@ -39,6 +40,8 @@ function renderDownloadsPane(target) {
       await downloads.removeDownload(trackId);
       toast(busy ? "已取消下载" : "已删除下载");
     } catch (error) {
+      logPlayback("delete-failed",   // 1.8.175 留痕: 删失败进打点 (此前只弹
+                  String((error && error.message) || error).slice(0, 60));
       toast(`删除失败: ${error.message}`);
     }
   });

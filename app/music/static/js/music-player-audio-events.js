@@ -5,7 +5,8 @@
 // (进度 + 深度预取节流 + 存档) / error (3 秒重试一次, core)。
 // 1.8.149~165 的看门狗/幽灵判定/接力裁决/静音垫/解冻归位全退役。
 "use strict";
-/* global $, audioElement, bindScrubber, enhanceSliderTouch, currentTrack,
+/* global $, audioElement, autoCache, bindScrubber, directStreamURL,
+          downloads, enhanceSliderTouch, currentTrack,
           logPlayback, notePlaybackFailed, notePlaybackSucceeded,
           pauseByApp: writable, playInterrupted: writable,
           playbackDuration, playQueue, playRecorded: writable, playerNext,
@@ -17,12 +18,14 @@
 
 let lastKnownTime = 0;    // 最后推进位置 (死亡报告观测用)
 let endedRetries = 0;    // 提前 ended 的重挂次数 (出声复位; 2 次后放行切歌)
+let truncatedRefetched = false;   // 1.8.175 本曲已截断换血一次 (防死循环)
 let lastTick = 0;       // 上拍位置 (wrap 判定: from > 3 且 to < 1.5)
 let manualSeekAt = 0;   // 最近一次手动 seek (拖条不算播完跳回)
 
 /** 换源了 (换曲/缓存升级): 状态旗复位。 */
 function noteAudioSourceChanged() {
   resetHealState();
+  truncatedRefetched = false;
 }
 
 function bindPlayerAudioEvents(audio) {
@@ -102,14 +105,34 @@ function bindPlayerAudioEvents(audio) {
     // iOS 解码偶发提前 ended (20:09 案: 26.5/114 「完」, 音频停=通道死,
     // 后续全拒): 没到库长就报完 = 假完, 重挂续播 (≤2 次, 之后放行切歌)
     const total = playbackDuration();
-    if (total > 30 && audio.currentTime < total - 5 && endedRetries < 2) {
+    const early = total > 30 && audio.currentTime < total - 5 && currentTrack;
+    if (early && endedRetries < 2) {
       endedRetries += 1;
       logPlayback("early-ended",
                   `@${Math.round(audio.currentTime)}/${Math.round(total)} 重挂`);
       startAudio().catch(() => updatePlayButtons());
       return;
     }
+    // 1.8.175 截断换血: 攒满两回提前 ended = 本地字节被截 (真机实锤: 坏盘
+    // 窗口的脏下载/缓存, 42s 只存 18s, 播到假尾就死) —— 逐出两仓 + 换网络
+    // 源从断点续播, 本曲一次 (换完仍假完就放行切歌, 不死循环)
+    if (early && !truncatedRefetched) {
+      truncatedRefetched = true;
+      logPlayback("truncated-refetch",
+                  `#${currentTrack.track_id} @${Math.round(audio.currentTime)}s`
+                  + " 本地字节截断, 逐出换网络源");
+      try { downloads.removeDownload(currentTrack.track_id).catch(() => {}); }
+      catch (_e) { /* 仓不可用就算了, 换源才是主刀 */ }
+      try { if (autoCache) autoCache.remove(currentTrack.track_id).catch(() => {}); }
+      catch (_e) { /* 同上 */ }
+      const at = audio.currentTime;
+      audio.src = directStreamURL(currentTrack.track_id);
+      audio.currentTime = at;    // 断点续 (HAVE_NOTHING 时是待生效进度)
+      startAudio().catch(() => updatePlayButtons());
+      return;
+    }
     endedRetries = 0;
+    truncatedRefetched = false;
     logPlayback("ended", currentTrack ? `#${currentTrack.track_id} 完` : "完");
     if (playQueue && playQueue.repeat === "one") {
       audio.currentTime = 0;

@@ -11,6 +11,16 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.175", date="2026-12-25", items=[
+    ChangelogItem(kind="修复", text="坏字节终于自己会走了: 上一版清了自动"
+                                   "缓存, 但手动下载仓里的坏字节还压着 (删"
+                                   "还报失败); 现在一首歌没播到真实时长就"
+                                   "「播完」攒满两次, 当场认定它的本地字节"
+                                   "被截断 —— 自动扔掉这份坏字节、改从服务"
+                                   "器拉完整的、从断的地方接着播; 删除失败"
+                                   "也顺手修了 (存储满不再误报) 并把失败原"
+                                   "因记进日志"),
+]),
     ChangelogVersion(version="1.8.174", date="2026-12-25", items=[
     ChangelogItem(kind="修复", text="修了「第一首都播不完」(42 秒的歌 18 秒"
                                    "就报完然后整个停住): 服务器硬盘坏的那几"
