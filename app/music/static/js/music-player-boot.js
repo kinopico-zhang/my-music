@@ -19,3 +19,23 @@ logPlayback("boot", (currentTrack
   ? `开局恢复 #${currentTrack.track_id} @ ${Math.round(audioElement().currentTime)}s`
   : "开局无现场") + ` · 播放器 v${scriptVer("music-player-audio-events.js")
     || "?"} 兜底 v${scriptVer("music-player-sources.js") || "?"}`);
+
+// 1.8.182 壳自愈: 冷启动离线竞速会吃旧壳 (SW 壳网络优先, 但启动那拍
+// 网络没醒就回退旧缓存 —— 真机四次重启全 v43 实锤)。页面自己跟服务端
+// 对一次版本, 落后就地刷一版: 刷时网络必醒 (本探针刚走通); sessionStorage
+// 防循环, 没刷成下一局开局再试。
+fetch("/music/api/build").then((response) => response.json()).then((build) => {
+  const own = Number(scriptVer("music-player-audio-events.js") || 0);
+  if (Number(build.player || 0) > own
+      && !sessionStorage.getItem("__musicShellReload")) {
+    sessionStorage.setItem("__musicShellReload", "1");
+    logPlayback("stale-shell", `v${own}→v${build.player} 自愈刷新`);
+    location.reload();
+  }
+}).catch(() => {});   // 离线开局不碍事: 下次再对
+// 1.8.182 SW 更新闸: register 同参不查更新, 24h 节流外开局显式催一遍
+if (navigator.serviceWorker) {
+  navigator.serviceWorker.getRegistration().then((registration) => {
+    if (registration) registration.update().catch(() => {});
+  }).catch(() => {});
+}

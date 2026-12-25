@@ -10,6 +10,15 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.182", date="2026-12-25", items=[
+    ChangelogItem(kind="修复", text="修了「更新装不上手机」: 新版发出去后"
+                                   "你重启好几次都还跑着旧版 (冷启动那一"
+                                   "拍网络没醒, 应用回退吃了旧缓存的壳, "
+                                   "修好的代码永远上身不了) —— 现在应用打"
+                                   "开时自己跟服务器对一次版本号, 发现落后"
+                                   "就当场刷新换新, 以后每次修复一两分钟"
+                                   "内自己上身, 不用再反复重启碰运气"),
+]),
     ChangelogVersion(version="1.8.181", date="2026-12-25", items=[
     ChangelogItem(kind="修复", text="修了「第一首播完自己单曲循环, 不往"
                                    "下走」: 系统播完一圈跳回开头那一下, "

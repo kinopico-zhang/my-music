@@ -3,6 +3,8 @@
 盲/自愈采不到样)。拆自 test_music_player_interrupt_wiring.py (超 200 行
 按域分家)。"""
 
+from pathlib import Path
+
 from tests.music_static_files import MUSIC_STATIC
 
 
@@ -42,7 +44,7 @@ def test_music_boot_log_carries_player_version():
     assert "const scriptVer = (needle) =>" in boot_js
     assert 'script[src*="${needle}"]' in boot_js
     assert "播放器 v${scriptVer(\"music-player-audio-events.js\")" in boot_js
-    assert 'js/music-player-boot.js?v=6"' in html
+    assert 'js/music-player-boot.js?v=7"' in html
 
 
 def test_music_boot_log_carries_dual_version():
@@ -53,7 +55,7 @@ def test_music_boot_log_carries_dual_version():
                ).read_text(encoding="utf-8")
     assert 'script[src*="${needle}"]' in boot_js
     assert '兜底 v${scriptVer("music-player-sources.js")' in boot_js
-    assert 'js/music-player-boot.js?v=6"' in (MUSIC_STATIC / "music.html"
+    assert 'js/music-player-boot.js?v=7"' in (MUSIC_STATIC / "music.html"
                                               ).read_text(encoding="utf-8")
 
 
@@ -119,3 +121,31 @@ def test_music_wrap_switch_holds_session():
     # 升号集 (毒缓存家法: 动了必升, 测试钉跟走)
     assert 'js/music-player-audio-events.js?v=44"' in html
     assert 'js/music-player-core.js?v=4"' in html
+
+
+def test_music_shell_self_heal_wiring():
+    """1.8.182 壳自愈 (用户真机实锤: 1.8.181 部署后四次重启 boot 全
+    v43 —— 冷启动离线竞速那拍网络没醒, SW 的网络优先取壳回退吃了旧
+    缓存, 新版永远上身不了): 页面开局自己问服务端 /music/api/build,
+    跑着的脚本落后于壳里的就 location.reload() 就地换新 (sessionStorage
+    防循环; 探针刚走通 = 刷时网络必醒); registration.update() 显式催
+    SW 更新 (register 同参不查更新, 24h 节流外的补刀); SW 壳取用
+    no-store 不再赌 HTTP 缓存。服务端 build 口现读 music.html 的
+    audio-events ?v= (单一真相)。"""
+    boot_js = (MUSIC_STATIC / "js" / "music-player-boot.js"
+               ).read_text(encoding="utf-8")
+    html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
+    sw = (MUSIC_STATIC / "sw.js").read_text(encoding="utf-8")
+    routes = (Path(__file__).resolve().parent.parent
+              / "app" / "music" / "webapp" / "page_routes.py"
+              ).read_text(encoding="utf-8")
+    assert 'fetch("/music/api/build")' in boot_js
+    assert '"stale-shell"' in boot_js            # 自愈留痕: 排障看得到换版那拍
+    assert "__musicShellReload" in boot_js       # 防循环闸
+    assert "location.reload();" in boot_js
+    assert "registration.update()" in boot_js    # 24h 节流外的显式催更
+    assert 'cache: "no-store"' in sw             # 壳取用不走 HTTP 缓存
+    assert "music-shell-v137" in sw
+    assert '@api_router.get("/build")' in routes
+    assert 'music-player-audio-events\\.js\\?v=(\\d+)' in routes
+    assert 'js/music-player-boot.js?v=7"' in html

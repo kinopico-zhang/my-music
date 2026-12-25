@@ -2,6 +2,8 @@
 
 页面路由挂在应用根 (无前缀); 登出走 /api (与门厅同一枚会话 cookie)。
 """
+import re
+
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.orm import Session
@@ -52,6 +54,20 @@ def music_changelog_entries(
     """更新日志版本 (新→老), 每版是一批改动的合并。"""
     _require_user(request, users)
     return changelog.entries()
+
+
+@api_router.get("/build")
+def music_build(request: Request,
+                users: Session = Depends(database.get_users_db)) -> JSONResponse:
+    """前端版本探针 (1.8.182 壳自愈): 开局问一次, 跑着的脚本落后于壳里
+    的就自刷 —— 冷启动离线竞速吃旧壳后, 新版一两分钟内自己上身 (真机
+    实锤: 1.8.181 部署后四次重启全 v43)。版本号现读 music.html 里的
+    audio-events ?v=, 单一真相, 不另抄常量。"""
+    _require_user(request, users)
+    html = (STATIC_DIR / "music.html").read_text(encoding="utf-8")
+    match = re.search(r"music-player-audio-events\.js\?v=(\d+)", html)
+    return JSONResponse({"player": match.group(1) if match else "0"},
+                        headers={"Cache-Control": "no-cache"})
 
 
 @api_router.post("/logout")
