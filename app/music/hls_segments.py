@@ -93,12 +93,15 @@ class QueueEntry:
     start_seg: int = 0
 
 
-def queue_playlist(entries: list[QueueEntry]) -> str:
+def queue_playlist(entries: list[QueueEntry], live: bool = False) -> str:
     """拼队列 m3u8 (多曲 EXT-X-DISCONTINUITY 相接)。段地址带 ?m= 源
-    mtime: 不可变缓存 + 源文件换字节自动失效。"""
+    mtime: 不可变缓存 + 源文件换字节自动失效。live=True 生长型 (EVENT,
+    不带 ENDLIST): AVPlayer 播到列表尾前自己回来重取, 服务端每次多长
+    几首 —— 取列表的是系统播放器不是页面, 页面被挂起也照跑 (1.9.2)。"""
     lines = ["#EXTM3U", "#EXT-X-VERSION:7",
              f"#EXT-X-TARGETDURATION:{TARGET_DURATION}",
-             "#EXT-X-PLAYLIST-TYPE:VOD"]
+             "#EXT-X-PLAYLIST-TYPE:EVENT" if live
+             else "#EXT-X-PLAYLIST-TYPE:VOD"]
     for idx, entry in enumerate(entries):
         if idx > 0:
             lines.append("#EXT-X-DISCONTINUITY")
@@ -108,7 +111,8 @@ def queue_playlist(entries: list[QueueEntry]) -> str:
             lines.append(f"#EXTINF:{entry.durations[seg]:.3f},")
             lines.append(f'/music/media/hls/{entry.tid}/s{seg}.mp4'
                          f'?m={entry.mtime:.0f}')
-    lines.append("#EXT-X-ENDLIST")
+    if not live:
+        lines.append("#EXT-X-ENDLIST")
     return "\n".join(lines) + "\n"
 
 

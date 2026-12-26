@@ -79,9 +79,9 @@ function hlsParse(text) {
 async function hlsBegin(track, autoplay, startTime) {
   if (!playQueue || !track || !hlsSupported()) return false;
   const ids = playQueue.tracks.map((t) => t.track_id).join(",");
-  const looping = playQueue.repeat !== "one";   // 1.9.1 列表自环 3 圈
+  const live = playQueue.repeat !== "one";   // 1.9.2 生长型列表 (EVENT)
   const url = `/music/api/hls-queue?tracks=${ids}&startTrack=${track.track_id}`
-    + `&startAt=${Math.max(0, startTime || 0)}${looping ? "&loop=3" : ""}`;
+    + `&startAt=${Math.max(0, startTime || 0)}${live ? "&live=1" : ""}`;
   let text;
   try {
     text = await (await fetch(url)).text();

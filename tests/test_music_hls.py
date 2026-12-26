@@ -137,3 +137,44 @@ def test_hls_queue_route(auth, tmp_path, monkeypatch):
     assert seg.content[4:8] == b"ftyp"                    # init 段是 MP4
     assert auth.get("/music/media/hls/999/init.mp4").status_code == 404
     assert auth.get("/music/media/hls/1/../../etc/passwd").status_code == 404
+
+
+def test_hls_queue_live_grows(auth, tmp_path, monkeypatch):
+    """1.9.2 生长型 (EVENT) 列表: 无 ENDLIST (AVPlayer 播到已列尾部自己
+    回来重取), 重取一次多长几组, 循环队列不断电 —— 取列表的是系统播放
+    器不是页面, 页面被挂起也照跑。"""
+    from app.music.library_database import (Album, Artist, Track,
+                                            session_factory)
+    from app.music.webapp import hls_routes
+
+    root = tmp_path / "music-library"
+    root.mkdir()
+    (root / "d").mkdir()
+    for name in ("a.flac", "b.flac", "c.flac"):
+        (root / "d" / name).write_bytes(_flac_with_frames(70))
+    with session_factory()() as session:
+        artist = Artist(name="x", directory="d")
+        session.add(artist)
+        session.flush()
+        album = Album(title="t", artist_id=artist.id, directory="d",
+                      track_count=3, duration_seconds=18.0, added_at=1.0)
+        session.add(album)
+        session.flush()
+        session.add_all([
+            Track(album_id=album.id, title=n, file_path=f"d/{n}",
+                  file_mtime=111.0, file_format="flac", duration_seconds=6.5)
+            for n in ("a.flac", "b.flac", "c.flac")])
+        session.commit()
+        ids = [row.id for row in session.query(Track).order_by(Track.id)]
+    monkeypatch.setattr(hls_routes, "_HLS_DIR", tmp_path)
+    monkeypatch.setattr(hls_routes, "_LIVE_STATE", {})
+    url = f"/music/api/hls-queue?tracks={','.join(map(str, ids))}&live=1"
+    first = auth.get(url).text
+    assert "#EXT-X-PLAYLIST-TYPE:EVENT" in first
+    assert "#EXT-X-ENDLIST" not in first          # 活的: 不收口
+    maps1 = first.count("#EXT-X-MAP")
+    assert maps1 >= 3                              # 首次就够开播 (3 组)
+    second = auth.get(url).text                    # AVPlayer 回来重取 → 更长
+    assert second.count("#EXT-X-MAP") > maps1
+    assert second.startswith("#EXTM3U")
+    assert second.startswith(first)           # EVENT 语义: 只增不改 (前缀稳定)

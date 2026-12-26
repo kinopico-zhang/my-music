@@ -9,13 +9,21 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.9.2", date="2026-12-26", items=[
+    ChangelogItem(kind="改进", text="连播列表改成「随播随长」: 播放器"
+                                   "快播完已知的曲目时会自己回来问服务器"
+                                   "「后面还有吗」, 服务器现场再铺几首接"
+                                   "上 —— 这个「问」是系统播放器在问, 不"
+                                   "是网页 (网页在后台被系统冻住也不影"
+                                   "响), 所以理论上能一直播下去; 前台打"
+                                   "开应用时万一发现停了也会自动接上"),
+]),
     ChangelogVersion(version="1.9.1", date="2026-12-26", items=[
     ChangelogItem(kind="修复", text="修了「放着放着突然安静、进度条却还"
-                                   "在走」: 上一版的新发动机一次只装 20 分"
-                                   "钟的曲目, 页面又在后台被系统挂起, 列表"
-                                   "放完没人接力就静音 (锁屏进度是外推的"
-                                   "假象) —— 现在列表一次装下数小时的量"
-                                   "并整队循环, 回前台还会自动接上"),
+                                   "在走」: 新发动机一次只装一批曲目, 页"
+                                   "面又被系统挂起, 列表放完没人接力就"
+                                   "静音 —— 列表加长并整队循环, 回前台"
+                                   "自动接上 (1.9.2 进一步改成随播随长)"),
 ]),
     ChangelogVersion(version="1.9.0", date="2026-12-26", items=[
     ChangelogItem(kind="改进", text="后台连播换了台发动机: 整张播放列"
