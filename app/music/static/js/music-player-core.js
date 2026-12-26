@@ -68,7 +68,7 @@ function healStarvedPlayback() {
   catch (_e) { /* 仓不可用就算了, 换源才是主刀 */ }
   try { if (autoCache) autoCache.remove(currentTrack.track_id).catch(() => {}); }
   catch (_e) { /* 同上 */ }
-  audio.src = directStreamURL(currentTrack.track_id);
+  audio.src = directStreamURL(currentTrack.track_id) + `&_r=${Date.now()}`;   // 1.8.184 295518 workaround: 救援必全新 URL
   audio.currentTime = at;   // 断点续 (HAVE_NOTHING 时是待生效进度)
   startAudio().catch(() => updatePlayButtons());
 }

@@ -145,7 +145,7 @@ def test_music_shell_self_heal_wiring():
     assert "location.reload();" in boot_js
     assert "registration.update()" in boot_js    # 24h 节流外的显式催更
     assert 'cache: "no-store"' in sw             # 壳取用不走 HTTP 缓存
-    assert "music-shell-v138" in sw
+    assert "music-shell-v139" in sw
     assert '@api_router.get("/build")' in routes
     assert 'music-player-audio-events\\.js\\?v=(\\d+)' in routes
     assert 'js/music-player-boot.js?v=7"' in html
@@ -169,3 +169,17 @@ def test_music_starve_heal_covers_blob_wiring():
     assert '"starved-evict"' in core_js                     # 两连卡: 逐出换源
     assert "__MUSIC_STARVE_MS" in core_js                   # E2E 调速钮
     assert "starveStrikes = 0" in core_js                   # 出声/换曲复位
+
+
+def test_music_lockscreen_play_tap_heals_wiring():
+    """1.8.184 锁屏播放键 = 救援口 (真机实锤: iOS 后台冻死 blob 元件,
+    位置半截零事件, timeupdate 同停 —— 后台看门狗无事件可跑, 用户第一
+    反应是点锁屏 ⏯): 挂着「在播」但位置 8 秒没推进 = 冻死, media-tap
+    play 直接走 healStarvedPlayback (重挂/两连卡逐出换源), 不解锁也能救。"""
+    ms_js = (MUSIC_STATIC / "js" / "music-player-media-session.js"
+             ).read_text(encoding="utf-8")
+    assert "healStarvedPlayback();" in ms_js
+    assert "Date.now() - lastAdvanceAt > 8000" in ms_js
+    assert 'navigator.audioSession.type = "playback"' in ms_js   # 播放型会话
+    assert "`&_r=${Date.now()}`" in (MUSIC_STATIC / "js" / "music-player-core.js"
+                                     ).read_text(encoding="utf-8")   # 救援全新 URL

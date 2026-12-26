@@ -20,9 +20,9 @@
 // 会被它丢掉 —— 开机恢复现场挂得早, 点气泡出声时早过点了。挂键位抽成
 // rearmMediaSession, 起播事件 (play/playing) 里都重挂一遍 (幂等)。
 "use strict";
-/* global audioElement, currentTrack, logPlayback, noteManualSeek, pauseAudio,
-          playbackDuration, playerNext, playerPrevious, startAudio,
-          updatePlayButtons */
+/* global audioElement, currentTrack, healStarvedPlayback, lastAdvanceAt,
+          logPlayback, noteManualSeek, pauseAudio, playbackDuration, playerNext,
+          playerPrevious, startAudio, updatePlayButtons */
 /* exported rearmMediaSession, syncPositionState, updateMediaSession */
 
 // ------------------------------------------------------------ 锁屏/控制中心
@@ -85,6 +85,10 @@ async function artworkEntry(blob) {
 
 /** 重挂锁屏/控制中心动作键 (幂等)。iOS 只认「出声那一刻」挂的键位:
     出声前挂的 (开机恢复现场) 会被丢, 所以起播事件里都重挂一遍。 */
+// 1.8.184 播放型会话 (Safari 16.4+): 静音拨片不掐播放 + 系统当正经媒体
+// 对待 (iOS 26/27 PWA 音频回归家族的防御之一, 见 WebKit 295518 讨论)
+if (navigator.audioSession) navigator.audioSession.type = "playback";
+
 function rearmMediaSession() {
   if (!("mediaSession" in navigator)) return;
   for (const action of ["play", "pause", "previoustrack", "nexttrack",
@@ -133,6 +137,14 @@ function mediaSessionAction(action) {
       // catch 还是吞着): 遥测里控制中心/锁屏按键来没来、成败如何全盲,
       // 排障只能猜 —— 现在来一发打一发, 拒播态失败留档并诚实化界面
       logPlayback("media-tap", "play");
+      // 1.8.184 锁屏键当救援口 (真机实锤: iOS 后台把 blob 音频元件冻死
+      // (位置停在半截零事件, 锁屏进度是外推假象), 用户没声音时第一反
+      // 应就是点锁屏播放键) —— 位置 8 秒没推进还挂着「在播」= 冻死,
+      // 普通起播救不动, 直接走饿死处置 (重挂/两连卡逐出换源)
+      if (!audioElement().paused && Date.now() - lastAdvanceAt > 8000) {
+        healStarvedPlayback();
+        return;
+      }
       startAudio().catch((error) => {
         logPlayback("media-tap-failed", String(error && error.name || error));
         updatePlayButtons();
