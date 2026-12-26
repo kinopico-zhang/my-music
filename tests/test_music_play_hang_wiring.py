@@ -120,7 +120,7 @@ def test_music_wrap_switch_holds_session():
     assert "document.hidden && a.error && a.error.code === 4" in core_js
     # 升号集 (毒缓存家法: 动了必升, 测试钉跟走)
     assert 'js/music-player-audio-events.js?v=45"' in html
-    assert 'js/music-player-core.js?v=5"' in html
+    assert 'js/music-player-core.js?v=6"' in html
 
 
 def test_music_shell_self_heal_wiring():
@@ -145,7 +145,7 @@ def test_music_shell_self_heal_wiring():
     assert "location.reload();" in boot_js
     assert "registration.update()" in boot_js    # 24h 节流外的显式催更
     assert 'cache: "no-store"' in sw             # 壳取用不走 HTTP 缓存
-    assert "music-shell-v139" in sw
+    assert "music-shell-v140" in sw
     assert '@api_router.get("/build")' in routes
     assert 'music-player-audio-events\\.js\\?v=(\\d+)' in routes
     assert 'js/music-player-boot.js?v=7"' in html
