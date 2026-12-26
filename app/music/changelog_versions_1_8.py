@@ -10,6 +10,16 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.8.183", date="2026-12-26", items=[
+    ChangelogItem(kind="修复", text="修了「锁屏听着听着就没声了, 锁屏上"
+                                   "进度还在走」: 本地缓存的歌播到半截"
+                                   "元件冻住 (锁屏进度是系统照最后一拍"
+                                   "外推的假象, 曲子其实死了), 而原来"
+                                   "的自动救援只管在线流的歌、不管本地"
+                                   "缓存的 —— 现在两种都救, 还救不好就"
+                                   "把这 首 的 缓 存 字 节 逐 出 换 服 务"
+                                   "器源从原位置续播"),
+]),
     ChangelogVersion(version="1.8.182", date="2026-12-25", items=[
     ChangelogItem(kind="修复", text="修了「更新装不上手机」: 新版发出去后"
                                    "你重启好几次都还跑着旧版 (冷启动那一"

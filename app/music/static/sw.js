@@ -19,7 +19,7 @@
 "use strict";
 
 const DOWNLOAD_CACHE = "music-downloads-v1";
-// 壳缓存 v137 (2026-12-25 1.8.182 新版送达自愈 (真机实锤: 1.8.181 四次重启全 v43, 冷启动离线竞速吃旧壳): 页面开局对 /music/api/build 落后就自刷 + registration.update() 催 SW 更新绕 24h 节流 + 壳取用 no-store 不走 HTTP 缓存; boot v6→v7); // 壳缓存 v136 (2026-12-25 1.8.181 修真机「第一首单曲循环」: loop 跳回真机有时零事件 (15.8→4.2 实锤) — seeking+timeupdate 双路切歌, 拖条/锁屏 seek 先记人为; audio-events v43→v44/slider v2→v3/media-session v9→v10); // 壳缓存 v135 (2026-12-25 1.8.180 修短曲单曲死循环: wrap 门槛 from>3 在 3.2s 曲上永远差一拍 — 改跟时长走: 超半曲即算播过; audio-events v42→v43);
+// 壳缓存 v138 (2026-12-26 1.8.183 饿死救援覆盖 blob (真机实锤: 锁屏后 blob 源 74/115s 冻住零事件, 锁屏进度是系统外推假进度): timeupdate 看门狗 + 回前台 6s 判, 两连卡=字节有毒逐出两仓换网络源断点续; audio-events v44→v45/core v4→v5); // 壳缓存 v137 (2026-12-25 1.8.182 新版送达自愈: 页面开局对 /music/api/build 落后就自刷 + registration.update() 催 SW 更新 + 壳取用 no-store; boot v6→v7); // 壳缓存 v136 (2026-12-25 1.8.181 修真机「第一首单曲循环」: loop 跳回真机有时零事件 (15.8→4.2 实锤) — seeking+timeupdate 双路切歌, 拖条/锁屏 seek 先记人为; audio-events v43→v44/slider v2→v3/media-session v9→v10); // 壳缓存 v135 (2026-12-25 1.8.180 修短曲单曲死循环: wrap 门槛 from>3 在 3.2s 曲上永远差一拍 — 改跟时长走: 超半曲即算播过; audio-events v42→v43);
 // 壳缓存 v134 (2026-12-25 1.8.179 写入层仪表+预取冷却: stash/索引写失败原文进打点 (此前全静默) + 清空钮带 storage-probe 探针 (ls+Cache+配额) + 落库失败 60s 预取冷却止血; integration v7/prefetch v4/dl-integration v10/settings-cache v2);
 // 壳缓存 v133 (2026-12-25 1.8.178 缓存一刀断根: 下载仓键升代 ?v=2 毒字节失联自动回网络 + 设置页「清空缓存」钮两仓整删留痕; downloads v5/select v3/pane v5/settings v9 + 新 settings-cache v1, 多选加全选钮);
 // 壳缓存 v132 (2026-12-25 1.8.177 陈货 ended 判废 (真机 14:48 竞态案: 毒字节尾上 wrap 切歌与提前 ended 重试同时出手, 两路 play 打架绞死元素, 下一首 1.7s 无声亡): 换源后 1.5s 内到的 ended = 旧源残事件丢弃; audio-events v41→v42);
@@ -36,7 +36,7 @@ const DOWNLOAD_CACHE = "music-downloads-v1";
 // v47: 1.8.46 三改: 收拢的键错峰走弧线飞进 … (逐帧算过不叠), 遮罩罩满按钮区; v46: 二改: 收拢的键不再缩小, 全尺寸飞到 … 键上叠成一摞末段化进;
 // v45: 1.8.46 收缩顶栏换岗改路径平移: 播放键平移进槽位, 其余四颗收拢进 …, 遮罩拉宽越靠左越透;
 // v44: 1.8.45 收缩顶栏改单行: 播放 + … 两颗在封面同行右靠, … 点开四键顶替, 挤到的标题阴影渐隐; // v43: 1.8.44 蓝牙车机封面实验 (锁屏封面先取成 blob 再设元数据); v42: 1.8.43 视口体检红框撤了, 打点改静默回传; // v41: 1.8.42 收缩顶栏的标题/副标题左对齐; v40: 1.8.41 双指缩放全禁 + 分享页列表行序号换歌曲封面 / 1.8.40 收缩顶栏两行布局·副标题并进上行·短列表补行程·横向晃动修复 / 1.8.39 桌面键鼠适配 —— 换版本号让 activate 清旧账)
-const SHELL_CACHE = "music-shell-v137";
+const SHELL_CACHE = "music-shell-v138";
 const ARTWORK_CACHE = "music-artwork-v1";
 // 列表数据档 (1.8.4): /music/api/ 的 GET 全缓存 (search 除外 —— 词组合
 // 无限多, 缓存不值), 网络优先断网回档

@@ -2,15 +2,16 @@
 // 播放/暂停/重试的本体在 music-player-core; 这里只绑事件 + 渲染进度
 // (playing/pause/ended/timeupdate/wrap/error; 1.8.149~165 全退役)。
 "use strict";
-/* global $, audioElement, autoCache, bindScrubber, directStreamURL,
-          downloads, enhanceSliderTouch, currentTrack,
-          logPlayback, notePlaybackFailed, notePlaybackSucceeded,
+/* global $, audioElement, autoCache, bindScrubber, checkStarvedPlayback,
+          directStreamURL, downloads, enhanceSliderTouch, currentTrack,
+          healStarvedPlayback, logPlayback, notePlaybackFailed,
+          notePlaybackSucceeded,
           pauseByApp: writable, playInterrupted: writable,
           playbackDuration, playQueue, playRecorded: writable, playerNext,
           prefetchNextTrack, rearmMediaSession, renderTimes, reportPlay,
           resetHealState, savePlayerState, savePlayerStateThrottled,
           scrubbing: writable, startAudio, syncPositionState,
-          unlockPlay, updateMediaSession, updatePlayButtons, highlightActiveLyric */
+          updateMediaSession, updatePlayButtons, highlightActiveLyric */
 /* exported bindPlayerAudioEvents, noteAudioSourceChanged, noteManualSeek, lastKnownTime */
 
 let lastKnownTime = 0;    // 最后推进位置 (死亡报告观测用)
@@ -27,6 +28,7 @@ function noteAudioSourceChanged() {
   truncatedRefetched = false;
   srcChangedAt = Date.now();
   lastTick = 0;   // 1.8.181 新源上拍清零: 旧源的高位不得再当 wrap 判据
+  lastAdvanceAt = Date.now();   // 1.8.183 饿死窗口也从新源起算 (0 会立刻误判)
 }
 
 function noteManualSeek() {   // 1.8.181 人为 seek 记号: 拖条/锁屏落点前调, wrap 3 秒豁免
@@ -98,6 +100,7 @@ function bindPlayerAudioEvents(audio) {
     // 1.8.181 wrap 兜底: 真机跳回有时零事件 (15.8→4.2 实锤), 高位跳回即信号
     if (prevTick > fromFloorFor() && audio.currentTime < prevTick - 2
         && Date.now() - manualSeekAt > 3000 && !scrubbing) handleWrap();
+    checkStarvedPlayback(audio);     // 1.8.183 后台饿死看门狗 (冻结期 tick 还在发)
     lastKnownTime = audio.currentTime;
     savePlayerStateThrottled();        // 出声就存档
     prefetchNextTrack();               // 深度预取: 保持未来 60s 在本地
@@ -176,15 +179,12 @@ function bindPlayerAudioEvents(audio) {
       startAudio().catch(() => updatePlayButtons());
       return;
     }
-    // 1.8.176 饿死救援 (真机实报「到 boss 没声音了也不切歌」): 蜂窝连接
-    // 僵死时元素挂着「播放中」但位置冻住 —— 回前台 6 秒没推进 + 流源
-    // = 饿死, 走 unlockPlay 的重挂路断点续播 (startAudio 会空转)
+    // 1.8.176→183 饿死救援 (真机实报「到 boss 没声音」; 12-26 实锤 blob
+    // 74/115s 冻住零事件): 播放中位置 6 秒没推进 = 饿死, 统一处置在 core
+    // (重挂; 两连卡逐出换网络源, blob 毒字节也治)
     if (currentTrack && !a.paused && !a.ended && lastKnownTime > 3
-        && Date.now() - lastAdvanceAt > 6000
-        && !a.src.startsWith("blob:")) {
-      logPlayback("starved-thaw",
-                  `@${Math.round(lastKnownTime)}s 流饿死重挂`);
-      unlockPlay().catch(() => updatePlayButtons());
+        && Date.now() - lastAdvanceAt > 6000) {
+      healStarvedPlayback();
     }
   });
 

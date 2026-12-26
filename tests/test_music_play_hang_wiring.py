@@ -119,8 +119,8 @@ def test_music_wrap_switch_holds_session():
     assert "document.hidden && audio.error && audio.error.code === 4" in core_js
     assert "document.hidden && a.error && a.error.code === 4" in core_js
     # 升号集 (毒缓存家法: 动了必升, 测试钉跟走)
-    assert 'js/music-player-audio-events.js?v=44"' in html
-    assert 'js/music-player-core.js?v=4"' in html
+    assert 'js/music-player-audio-events.js?v=45"' in html
+    assert 'js/music-player-core.js?v=5"' in html
 
 
 def test_music_shell_self_heal_wiring():
@@ -145,7 +145,27 @@ def test_music_shell_self_heal_wiring():
     assert "location.reload();" in boot_js
     assert "registration.update()" in boot_js    # 24h 节流外的显式催更
     assert 'cache: "no-store"' in sw             # 壳取用不走 HTTP 缓存
-    assert "music-shell-v137" in sw
+    assert "music-shell-v138" in sw
     assert '@api_router.get("/build")' in routes
     assert 'music-player-audio-events\\.js\\?v=(\\d+)' in routes
     assert 'js/music-player-boot.js?v=7"' in html
+
+
+def test_music_starve_heal_covers_blob_wiring():
+    """1.8.183 饿死救援覆盖 blob (真机 12-26 实锤: 锁屏后台播本地缓存,
+    元件 74/115s 冻住零事件, 锁屏进度是系统外推假进度; 1.8.176 只管流源
+    明确排除 blob): timeupdate 看门狗 (checkStarvedPlayback, 阈值
+    __MUSIC_STARVE_MS 可调) + 回前台 6s 判统一走 core 的
+    healStarvedPlayback (两连卡 = 逐出两仓换网络源断点续, 1.8.175 配方)。
+    E2E 见 test_starve_e2e (冻住 currentTime 实证两连出手 + 换源续播)。"""
+    events_js = (MUSIC_STATIC / "js" / "music-player-audio-events.js"
+                 ).read_text(encoding="utf-8")
+    core_js = (MUSIC_STATIC / "js" / "music-player-core.js"
+               ).read_text(encoding="utf-8")
+    assert "checkStarvedPlayback(audio);" in events_js      # timeupdate 看门狗
+    assert "healStarvedPlayback();" in events_js            # 回前台统一处置
+    assert "!a.src.startsWith" not in events_js             # blob 排除退役
+    assert '"starved-thaw"' in core_js                      # 第一发: 重挂
+    assert '"starved-evict"' in core_js                     # 两连卡: 逐出换源
+    assert "__MUSIC_STARVE_MS" in core_js                   # E2E 调速钮
+    assert "starveStrikes = 0" in core_js                   # 出声/换曲复位

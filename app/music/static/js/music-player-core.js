@@ -13,11 +13,12 @@
 // 事件绑定/锁屏键位/MediaSession 住各旧文件 (接线名不变); 这里是
 // 起播/暂停/重试的本体。
 "use strict";
-/* global audioElement, currentTrack, logPlayback, reblobCurrentSource,
-          updatePlayButtons */
-/* exported pauseAudio, startAudio, notePlaybackFailed,
-            notePlaybackSucceeded, playInterrupted, pauseByApp,
-            resetHealState */
+/* global audioElement, autoCache, currentTrack, directStreamURL, downloads,
+          lastAdvanceAt: writable, logPlayback, playbackDuration,
+          reblobCurrentSource, updatePlayButtons */
+/* exported pauseAudio, startAudio, notePlaybackFailed, checkStarvedPlayback,
+            healStarvedPlayback, notePlaybackSucceeded, playInterrupted,
+            pauseByApp, resetHealState */
 
 let playInterrupted = false;  // 被系统掐过: 下次起播先重挂
 let pauseByApp = false;       // 我们自己掐的 pause (认系统打断用)
@@ -37,12 +38,56 @@ for (const legacy of [
 
 let retryTimer = 0;         // 出错后的那一次 3 秒重试
 let retried = false;        // 本曲试过了 (出声复位; 一曲只自救一次)
+let starveStrikes = 0;      // 1.8.183 同一处连续饿死次数 (位置挪窝/换曲复位)
+let starveLastPos = -1;     // 上回饿死的位置 (挪 >2s = 救治生效, 重新计数)
+
+// 1.8.183 饿死处置 (真机实锤: blob 源在 74/115s 冻住, 页面活着零事件,
+// 锁屏进度是系统外推的假进度 —— 1.8.176 的救援只管流源, blob 卡死没人
+// 管): 播放中位置不推进 = 元件卡死 (截断字节/解码僵死/会话被夺的公共
+// 终点)。第一下重挂; 同一曲再卡 = 本源字节有毒, 逐出两仓换网络源断点续
+// (1.8.175 截断换血同款)。看门狗节流可调 (__MUSIC_STARVE_MS, E2E 用)。
+function healStarvedPlayback() {
+  const audio = audioElement();
+  const at = audio.currentTime;
+  // 上回饿死后位置真挪了 (>2s) = 救治生效过, 重新计数; 原地再卡 = 同一处
+  // 的死 (截断字节), 连计两回升级逐出。playing 事件不算数: 重挂短暂出声
+  // 也会发 playing, 拿它清零就永远停在第一级 (E2E 实锤 ['thaw','thaw'])。
+  if (Math.abs(at - starveLastPos) > 2) starveStrikes = 0;
+  starveLastPos = at;
+  starveStrikes += 1;
+  lastAdvanceAt = Date.now();   // 出手即起算: 重挂自己也要一个完整窗口
+  if (starveStrikes === 1) {
+    logPlayback("starved-thaw", `@${Math.round(at)}s 位置冻住重挂`);
+    unlockPlay().catch(() => updatePlayButtons());
+    return;
+  }
+  if (!currentTrack) return;
+  logPlayback("starved-evict",
+              `#${currentTrack.track_id} @${Math.round(at)}s 逐出换网络源`);
+  try { downloads.removeDownload(currentTrack.track_id).catch(() => {}); }
+  catch (_e) { /* 仓不可用就算了, 换源才是主刀 */ }
+  try { if (autoCache) autoCache.remove(currentTrack.track_id).catch(() => {}); }
+  catch (_e) { /* 同上 */ }
+  audio.src = directStreamURL(currentTrack.track_id);
+  audio.currentTime = at;   // 断点续 (HAVE_NOTHING 时是待生效进度)
+  startAudio().catch(() => updatePlayButtons());
+}
+
+/** timeupdate 每拍调 (真机冻结期 tick 还在发, 后台也活着): 播放中位置
+    30 秒没推进就出手。 */
+function checkStarvedPlayback(audio) {
+  if (audio.paused || !currentTrack) return;
+  if (audio.currentTime > playbackDuration() - 2) return;   // 贴尾不算
+  if (Date.now() - lastAdvanceAt < (window.__MUSIC_STARVE_MS || 30000)) return;
+  healStarvedPlayback();
+}
 
 /** 换曲了: 打断/暂停旗复位 (loadTrack 调)。 */
 function resetHealState() {
   playInterrupted = false;
   pauseByApp = false;
   retried = false;
+  starveStrikes = 0;
   clearTimeout(retryTimer);
   retryTimer = 0;
 }
@@ -119,7 +164,7 @@ function notePlaybackFailed() {
   }, 3000);
 }
 
-/** 出声了: 重试资格复位。 */
+/** 出声了: 重试资格复位 (饿死计数不清 —— 挪窝才算, 见 healStarvedPlayback)。 */
 function notePlaybackSucceeded() {
   retried = false;
   clearTimeout(retryTimer);

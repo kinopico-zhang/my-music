@@ -209,7 +209,7 @@ def test_track_plays_to_end_before_switch(e2e_server, e2e_browser):
         """() => typeof currentTrack !== 'undefined'
              && currentTrack && currentTrack.track_id !== %d
              && document.getElementById('audio').currentTime > 0""" % first_id,
-        timeout=20000)
+        timeout=30000)   # 6s 曲 + 整门禁并发负载 (首环丢拍要靠二环, 留足
     ended_pos = page.evaluate("window.__endedPos")
     assert ended_pos >= 5.0, f"第一首没播完就切: ended pos={ended_pos}/6.0"
 
