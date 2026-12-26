@@ -9,6 +9,15 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.9.3", date="2026-12-26", items=[
+    ChangelogItem(kind="修复", text="修了「点播放半天没反应」: 上一版把"
+                                   "列表改成无限生长型, 但手机系统把这种"
+                                   "列表当成直播流, 一按播放就跳到列表"
+                                   "最末端, 播放器以为播完了就反复重开"
+                                   "列表, 看起来就是点了没反应 —— 先退"
+                                   "回稳定写法 (列表够长并整队循环), 生"
+                                   "长型以后再想办法驯服"),
+]),
     ChangelogVersion(version="1.9.2", date="2026-12-26", items=[
     ChangelogItem(kind="改进", text="连播列表改成「随播随长」: 播放器"
                                    "快播完已知的曲目时会自己回来问服务器"

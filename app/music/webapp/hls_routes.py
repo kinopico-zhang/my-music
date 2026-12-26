@@ -1,11 +1,6 @@
-"""My Music 的 HLS 队列路由 (2026-12-26 技术验证批投产)。
-
-/m/api/hls-queue: 把页面队列拼成一条 m3u8 (从断点曲吸附起播, 后续
-PLAYLIST_AHEAD 首用 EXT-X-DISCONTINUITY 相接) —— iOS 的媒体管线原生
-整队连播, 切歌不依赖页面 JS (绕过 iOS 26/27 PWA 页面挂起病: 音频归
-AVPlayer, 页面冻着也照切)。/media/hls/{id}/{init,sN}.mp4: 切片按需
-生成落盘缓存 (地址带 ?m= 源 mtime, 不可变缓存 + 换字节自动失效)。
-非 FLAC 曲目跳过 (切片器只吃 FLAC; 客户端解析列表自会跳过去)。"""
+"""My Music 的 HLS 队列路由: 队列拼 m3u8 交给 iOS 原生管线连播 (切歌
+不依赖页面 JS, 绕过页面挂起病)。/media/hls/{id}/{init,sN}.mp4 切片按需
+生成落盘缓存 (?m= mtime 不可变)。非 FLAC 跳过; loop=3 自环 VOD。"""
 import re
 import threading
 from pathlib import Path
@@ -47,7 +42,7 @@ def _flac_rows(library: Session, ids: list[int]) -> dict[int, Track]:
 
 @router.get("/hls-queue")
 def hls_queue(tracks: str, startTrack: int = 0, startAt: float = 0.0,  # pylint: disable=invalid-name
-              live: int = 0,
+              live: int = 0, loop: int = 0,
               request: Request = None,  # type: ignore[assignment]
               users: Session = Depends(database.get_users_db),
               library: Session = Depends(get_db)) -> Response:
@@ -60,11 +55,16 @@ def hls_queue(tracks: str, startTrack: int = 0, startAt: float = 0.0,  # pylint:
     base = music_directory()
     if not ordered or base is None:
         return _empty_playlist()
-    if live:
+    if live:      # 1.9.2 实验位 (休眠): 无 ENDLIST 被 AVPlayer 当直播流,
+        # 起播跳直播沿 → ended 重建死循环 (真机「点播放没反应」实锤)
         entries = _live_entries(ordered, base, startTrack, startAt)
         grown_out = len(entries) >= _LIVE_CAP
         body = (queue_playlist(entries, live=not grown_out)
                 if entries else _EMPTY_TEXT)
+    elif loop:
+        entries = _queue_entries(ordered, base, startTrack, startAt)
+        entries = (entries * 3)[:64] if entries else entries   # 1.9.3 回 VOD 自环
+        body = queue_playlist(entries) if entries else _EMPTY_TEXT
     else:
         entries = _queue_entries(ordered, base, startTrack, startAt)
         body = queue_playlist(entries) if entries else _EMPTY_TEXT
