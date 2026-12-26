@@ -1,6 +1,5 @@
-// music-player-audio-events — audio 元素事件 (1.8.166 极简重写)。
-// 播放/暂停/重试的本体在 music-player-core; 这里只绑事件 + 渲染进度
-// (playing/pause/ended/timeupdate/wrap/error; 149~165 全退役)。
+// music-player-audio-events — audio 元素事件 (1.8.166 极简重写):
+// 本体在 music-player-core, 这里只绑事件 + 渲染进度 (149~165 全退役)。
 "use strict";
 /* global $, audioElement, autoCache, bindScrubber, checkStarvedPlayback,
           directStreamURL, downloads, enhanceSliderTouch, currentTrack,
@@ -14,13 +13,13 @@
           updateMediaSession, updatePlayButtons, highlightActiveLyric */
 /* exported bindPlayerAudioEvents, noteAudioSourceChanged, noteManualSeek, lastKnownTime */
 
-let lastKnownTime = 0;    // 最后推进位置 (死亡报告观测用)
-let endedRetries = 0;    // 提前 ended 的重挂次数 (出声复位; 2 次后放行切歌)
-let truncatedRefetched = false;   // 1.8.175 本曲已截断换血一次 (防死循环)
-let srcChangedAt = 0;     // 1.8.177 换源时刻 (陈货 ended 判废: 竞态绞杀元凶)
-let lastTick = 0;       // 上拍位置 (wrap 判定: 高位跳回 = 播完一圈)
-let manualSeekAt = 0;   // 最近一次人为 seek (拖条/锁屏不算播完跳回)
-let lastAdvanceAt = 0;  // 1.8.176 位置最近一次真推进 (饿死判定用)
+let lastKnownTime = 0;          // 最后推进位置 (死亡报告观测用)
+let endedRetries = 0;          // 提前 ended 的重挂次数 (2 次后放行)
+let truncatedRefetched = false;   // 本曲已截断换血一次 (防死循环)
+let srcChangedAt = 0;          // 换源时刻 (陈货 ended 判废)
+let lastTick = 0;       // 上拍位置 (wrap: 高位跳回 = 播完一圈)
+let manualSeekAt = 0;   // 人为 seek 时刻 (wrap 3 秒豁免)
+let lastAdvanceAt = 0;  // 位置最近一次真推进 (饿死判定)
 
 /** 换源了 (换曲/缓存升级): 状态旗复位。 */
 function noteAudioSourceChanged() {
@@ -61,7 +60,7 @@ function bindPlayerAudioEvents(audio) {
     logPlayback("interrupt", "pause-unowned");
     updateMediaSession();              // iOS 交出会话后可能丢键位, 重申
   });
-  // 1.8.172 loop 跳回 = 切歌; 1.8.181 真机未必发 seeking — 两路都判高位跳回
+  // loop 跳回 = 切歌 (两路都判高位跳回)
   function fromFloorFor() {
     return Math.min(3, (playbackDuration() || 6) * 0.5);   // 短曲跟半曲走
   }
@@ -88,14 +87,12 @@ function bindPlayerAudioEvents(audio) {
     renderTimes(audio.currentTime, playbackDuration());
     syncPositionState();
   });
-  for (const eventName of ["play", "pause", "seeked", "ratechange"]) {
-    audio.addEventListener(eventName, syncPositionState);
-  }
+  for (const e of ["play", "pause", "seeked", "ratechange"]) {
+    audio.addEventListener(e, syncPositionState); }
   audio.addEventListener("timeupdate", () => {
     const prevTick = lastTick;
     if (audio.currentTime > lastTick + 0.05) lastAdvanceAt = Date.now();
     lastTick = audio.currentTime;
-    // 1.8.181 wrap 兜底: 高位跳回即信号 (真机跳回有时零事件)
     if (prevTick > fromFloorFor() && audio.currentTime < prevTick - 2
         && Date.now() - manualSeekAt > 3000 && !scrubbing) handleWrap();
     checkStarvedPlayback(audio);     // 1.8.183 后台饿死看门狗 (冻结期 tick 还在发)
@@ -118,16 +115,16 @@ function bindPlayerAudioEvents(audio) {
     highlightActiveLyric();
   });
   audio.addEventListener("ended", () => {
-    // 1.8.177 陈货 ended 判废: 换源 1.5s 内 = 旧源残事件, 丢弃
+    // 陈货 ended 判废: 换源 1.5s 内 = 残事件, 丢弃
     if (Date.now() - srcChangedAt < 1500) {
       logPlayback("stale-ended-drop", "换源残事件");
       return;
     }
-    if (hlsQueueActive()) {          // 1.9.0 播列表到尾: 重建下一条 (或停)
+    if (hlsQueueActive()) {   // 播列表到尾: 重建下一条 (或停)
       hlsRebuildNext(true);
       return;
     }
-    // iOS 解码偶发提前 ended: 没到库长 = 假完, 重挂续播 (≤2 次)
+    // 偶发提前 ended: 没到库长 = 假完, 重挂续播 (≤2 次)
     const total = playbackDuration();
     const early = total > 30 && audio.currentTime < total - 5 && currentTrack;
     if (early && endedRetries < 2) {
@@ -137,7 +134,7 @@ function bindPlayerAudioEvents(audio) {
       startAudio().catch(() => updatePlayButtons());
       return;
     }
-    // 1.8.175 截断换血: 两回假完 = 本地字节截断 — 逐出换网络源断点续
+    // 截断换血: 两回假完 = 字节截断 — 逐出换网络源断点续
     if (early && !truncatedRefetched) {
       truncatedRefetched = true;
       logPlayback("truncated-refetch",
@@ -171,7 +168,7 @@ function bindPlayerAudioEvents(audio) {
     prefetchNextTrack();               // 数据断顿: 补预取
   });
 
-  // 回前台「回来就响」: 被系统掐停的歌自动续上 (数据在本地, 直接播)
+  // 回前台: 被掐停的歌自动续上 (数据在本地, 直接播)
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
     const a = audioElement();
@@ -179,8 +176,12 @@ function bindPlayerAudioEvents(audio) {
       startAudio().catch(() => updatePlayButtons());
       return;
     }
-    // 1.8.176→183 饿死救援 (真机 blob 74/115s 冻住零事件): 位置 6 秒没
-    // 推进 = 饿死, 统一处置在 core (重挂; 两连卡逐出换网络源)
+    // 1.9.1 挂起时播列表跑完了 (ended 事件被吞): 回前台当场续播下一条
+    if (hlsQueueActive() && a.ended) {
+      hlsRebuildNext(true);
+      return;
+    }
+    // 饿死救援 (真机 blob 冻住零事件): 6 秒没推进 → core 统一处置
     if (currentTrack && !a.paused && !a.ended && lastKnownTime > 3
         && Date.now() - lastAdvanceAt > 6000) {
       healStarvedPlayback();
@@ -189,7 +190,7 @@ function bindPlayerAudioEvents(audio) {
 
   window.addEventListener("pagehide", savePlayerState);
 
-  // 滑杆增强 (单点炸不断事件层, 1.8.148 教训)
+  // 滑杆增强 (单点炸不断事件层)
   try {
     enhanceSliderTouch($("#fp-scrub"));
     bindScrubber();

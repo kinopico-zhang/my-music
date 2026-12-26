@@ -15,7 +15,7 @@ from .hls_flac import FlacInfo, read_track
 from .hls_mp4 import build_fragment, build_init
 
 SEG_SEC = 6.0
-PLAYLIST_AHEAD = 10          # 队列列表一次拼多少首 (页面活着会重建续)
+PLAYLIST_AHEAD = 20          # 队列列表一次拼多少首 (1.9.1: 10→20, 挂起的页面跑完列表就静音)
 TARGET_DURATION = 10
 
 

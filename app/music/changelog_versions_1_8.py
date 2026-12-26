@@ -9,6 +9,14 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.9.1", date="2026-12-26", items=[
+    ChangelogItem(kind="修复", text="修了「放着放着突然安静、进度条却还"
+                                   "在走」: 上一版的新发动机一次只装 20 分"
+                                   "钟的曲目, 页面又在后台被系统挂起, 列表"
+                                   "放完没人接力就静音 (锁屏进度是外推的"
+                                   "假象) —— 现在列表一次装下数小时的量"
+                                   "并整队循环, 回前台还会自动接上"),
+]),
     ChangelogVersion(version="1.9.0", date="2026-12-26", items=[
     ChangelogItem(kind="改进", text="后台连播换了台发动机: 整张播放列"
                                    "表现在交给手机系统自己的播放管线连播"
