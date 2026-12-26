@@ -14,8 +14,9 @@
 // 起播/暂停/重试的本体。
 "use strict";
 /* global audioElement, autoCache, currentTrack, directStreamURL, downloads,
-          lastAdvanceAt: writable, logPlayback, playbackDuration,
-          reblobCurrentSource, updatePlayButtons */
+          hlsBegin, hlsQueueActive, lastAdvanceAt: writable, logPlayback,
+          playbackDuration, playbackOffset, reblobCurrentSource,
+          updatePlayButtons */
 /* exported pauseAudio, startAudio, notePlaybackFailed, checkStarvedPlayback,
             healStarvedPlayback, notePlaybackSucceeded, playInterrupted,
             pauseByApp, resetHealState */
@@ -56,6 +57,13 @@ function healStarvedPlayback() {
   starveLastPos = at;
   starveStrikes += 1;
   lastAdvanceAt = Date.now();   // 出手即起算: 重挂自己也要一个完整窗口
+  if (hlsQueueActive()) {   // 1.9.0 HLS 冻死: 重建播列表 = 全新 URL (295518)
+    logPlayback("starved-thaw", `@${Math.round(at)}s hls 队列重挂`);
+    hlsBegin(currentTrack, true, playbackOffset()).then((ok) => {
+      if (!ok) unlockPlay().catch(() => updatePlayButtons());
+    });
+    return;
+  }
   if (starveStrikes === 1) {
     logPlayback("starved-thaw", `@${Math.round(at)}s 位置冻住重挂`);
     unlockPlay().catch(() => updatePlayButtons());

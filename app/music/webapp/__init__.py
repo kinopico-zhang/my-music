@@ -7,8 +7,8 @@
 在 /music/media (自带长缓存头: 封面带版本号可 immutable)。
 """
 from .common import music_app
-from . import (library_routes, lyrics_edit_routes, media_routes, page_routes,
-               player_state_routes, playlist_routes, quality_routes,
+from . import (hls_routes, library_routes, lyrics_edit_routes, media_routes,
+               page_routes, player_state_routes, playlist_routes, quality_routes,
                playback_log_routes, settings_routes, share_routes,
                viewport_routes)
 
@@ -24,5 +24,7 @@ music_app.include_router(viewport_routes.router)  # /api: 视口体检回传 (1.
 music_app.include_router(quality_routes.router)   # /api: 单曲音质参数 (1.8.127)
 music_app.include_router(lyrics_edit_routes.router)   # /api: 调整歌词 (1.8.133)
 music_app.include_router(media_routes.router)     # /media: 音频流与封面
+music_app.include_router(hls_routes.router)       # /api: HLS 队列 (2026-12-26)
+music_app.include_router(hls_routes.media_router)  # /media/hls: 切片
 
 __all__ = ["music_app"]

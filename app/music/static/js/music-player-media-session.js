@@ -21,8 +21,9 @@
 // rearmMediaSession, 起播事件 (play/playing) 里都重挂一遍 (幂等)。
 "use strict";
 /* global audioElement, currentTrack, healStarvedPlayback, lastAdvanceAt,
-          logPlayback, noteManualSeek, pauseAudio, playbackDuration, playerNext,
-          playerPrevious, startAudio, updatePlayButtons */
+          logPlayback, noteManualSeek, pauseAudio, playbackDuration,
+          playbackOffset, playerNext, playerPrevious, startAudio,
+          updatePlayButtons */
 /* exported rearmMediaSession, syncPositionState, updateMediaSession */
 
 // ------------------------------------------------------------ 锁屏/控制中心
@@ -124,7 +125,7 @@ function syncPositionState() {
     navigator.mediaSession.setPositionState({
       duration,
       playbackRate: audio.paused ? 0 : audio.playbackRate,
-      position: Math.min(Math.max(audio.currentTime, 0), duration),
+      position: Math.min(Math.max(playbackOffset(), 0), duration),
     });
   } catch (_error) { /* 个别浏览器挑参数, 不挡播放 */ }
 }

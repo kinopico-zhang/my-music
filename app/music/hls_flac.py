@@ -1,0 +1,130 @@
+"""My Music HLS 切片 · FLAC 解析 (2026-12-26 技术验证批投产)。
+
+HLS 队列的原料: STREAMINFO (采样率/声道/位深/总采样) + 帧边界表。FLAC
+帧长不在帧头里 —— 帧尾 = 下一个 CRC8 验证过的帧头; 同步字在音频数据里
+偶有假阳性, CRC8 校验足以甄别 (整帧另有 CRC16, 切片不需要)。纯 Python
+无新依赖 (NAS 无 ffmpeg), 重封装的盒子在 hls_mp4。
+"""
+from dataclasses import dataclass
+from pathlib import Path
+
+BLOCKSIZE_CODE = {1: 192, 2: 576, 3: 1152, 4: 2304, 5: 4608, 8: 256, 9: 512,
+                  10: 1024, 11: 2048, 12: 4096, 13: 8192, 14: 16384, 15: 32768}
+
+
+@dataclass(frozen=True)
+class FlacInfo:
+    """STREAMINFO 摘要 (streaminfo_raw 含 4 字节块头, 供 dfLa 原样用)。"""
+
+    streaminfo_raw: bytes   # 完整 STREAMINFO 块 (含 4 字节块头, dfLa 原样塞)
+    rate: int               # 采样率
+    channels: int           # 声道数
+    bps: int                # 位深
+    total_samples: int      # 总采样数
+    total_frames: int       # 帧数 (scan 后回填)
+
+
+def _crc8(data: bytes) -> int:
+    """FLAC CRC-8 (poly 0x07, init 0)。"""
+    crc = 0
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x07) & 0xFF if crc & 0x80 else (crc << 1) & 0xFF
+    return crc
+
+
+def parse_streaminfo(data: bytes) -> FlacInfo:
+    """fLaC 头 → STREAMINFO (字节偏移: [10:12] 采样率高 12 位 ... 见下)。"""
+    if data[:4] != b"fLaC":
+        raise ValueError("not flac")
+    i = 4
+    while i < len(data):
+        header = data[i]
+        last = header & 0x80
+        btype = header & 0x7F
+        length = int.from_bytes(data[i + 1:i + 4], "big")
+        if btype == 0:
+            si = data[i + 4:i + 4 + length]
+            # bits: 80-99 采样率 | 100-102 声道 | 103-107 位深-1 | 108-143 总数
+            rate = (si[10] << 12) | (si[11] << 4) | (si[12] >> 4)
+            channels = ((si[12] >> 1) & 0x7) + 1
+            bps = (((si[12] & 1) << 4) | (si[13] >> 4)) + 1
+            total = ((si[13] & 0xF) << 32) | int.from_bytes(si[14:18], "big")
+            raw = bytes([header]) + data[i + 1:i + 4 + length]
+            return FlacInfo(raw, rate, channels, bps, total, 0)
+        i += 4 + length
+        if last:
+            break
+    raise ValueError("no streaminfo")
+
+
+_UTF8_BOUNDS = (0x80, 0xE0, 0xF0, 0xF8, 0xFC, 0xFE)
+
+
+def _utf8_len(first: int) -> int:
+    """UTF-8 帧号/采样号长度: 首字节前导 1 的个数 (0xFF 无效)。"""
+    for length, bound in enumerate(_UTF8_BOUNDS, start=1):
+        if first < bound:
+            return length
+    return 7 if first == 0xFE else 0
+
+
+def _parse_frame_header(data: bytes, pos: int) -> tuple[int, int] | None:
+    """帧头 + CRC8 验证 → (头长, 帧内采样数) 或 None (假同步/截尾)。"""
+    try:
+        if data[pos] != 0xFF or (data[pos + 1] & 0xFE) != 0xF8:
+            return None
+        j = pos + 2
+        bs_code = data[j] >> 4
+        sr_code = data[j] & 0xF
+        j += 2                       # 块/率字节 + 声道/位深字节
+        nlen = _utf8_len(data[j])    # 帧号/采样号 UTF-8 长度
+        if nlen == 0:
+            return None
+        j += nlen
+        if bs_code == 6:
+            samples: int = data[j] + 1
+            j += 1
+        elif bs_code == 7:
+            samples = int.from_bytes(data[j:j + 2], "big") + 1
+            j += 2
+        else:
+            fallback = BLOCKSIZE_CODE.get(bs_code)
+            samples = fallback if fallback else -1
+        if sr_code in (12, 13, 14):
+            j += 2
+        j += 1                       # CRC8
+        if (samples > 0 and j <= len(data)
+                and _crc8(data[pos:j - 1]) == data[j - 1]):
+            return (j - pos, samples)
+        return None
+    except IndexError:
+        return None
+
+
+def scan_frames(data: bytes) -> list[tuple[int, int]]:
+    """全部帧起点 [(字节偏移, 帧内采样数)] (帧尾 = 下一帧头)。"""
+    frames: list[tuple[int, int]] = []
+    i = 0
+    n = len(data)
+    while i < n - 4:
+        if data[i] == 0xFF:
+            parsed = _parse_frame_header(data, i)
+            if parsed:
+                frames.append((i, parsed[1]))
+                i += parsed[0] if parsed[0] > 0 else 1
+                continue
+        i += 1
+    return frames
+
+
+def read_track(path: Path) -> tuple[FlacInfo, bytes, list[tuple[int, int]]]:
+    """读文件 → (信息, 全字节, 帧表)。"""
+    data = path.read_bytes()
+    info = parse_streaminfo(data)
+    frames = scan_frames(data)
+    if not frames:
+        raise ValueError(f"{path.name}: no frames")
+    return FlacInfo(info.streaminfo_raw, info.rate, info.channels, info.bps,
+                    info.total_samples, len(frames)), data, frames

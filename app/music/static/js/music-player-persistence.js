@@ -3,22 +3,22 @@
 // 1.8.142 起现场再镜像一份到服务端 (localStorage 会被 Safari 清掉): 队列变
 // 全量 PUT, 进度 5 秒一拍 tick PUT; 开局本地档没了, 从服务端回填。
 "use strict";
-/* global PLAYER_STATE_KEY, audioElement, createPlayQueue, currentTrack,
-          fetchJSON, loadTrack, logPlayback, playQueue: writable, queueCurrent */
+/* global PLAYER_STATE_KEY, createPlayQueue, currentTrack, fetchJSON,
+          loadTrack, logPlayback, playQueue: writable, playbackOffset,
+          queueCurrent */
 /* exported playerRestore, playerStateServerBackfill, savePlayerState,
             savePlayerStateThrottled */
 
 // ------------------------------------------------------------ 持久化
 function savePlayerState() {
   if (!playQueue || !currentTrack) return;
-  const audio = audioElement();
   try {
     localStorage.setItem(PLAYER_STATE_KEY, JSON.stringify({
       tracks: playQueue.tracks.slice(0, 500),
       index: playQueue.tracks.indexOf(currentTrack),
       order: playQueue.order.slice(0, 500),     // 拖拽换过的顺序别丢 (随机序也保真)
       position: playQueue.position,
-      time: audio.currentTime,
+      time: playbackOffset(),   // 1.9.0 HLS 时轴 → 曲内位置
       shuffle: playQueue.shuffle,
       repeat: playQueue.repeat,
     }));
@@ -53,7 +53,6 @@ function sendPlayerState(url, body, keepalive) {
 
 function syncPlayerState() {
   if (!playQueue || !currentTrack) return;
-  const audio = audioElement();
   const index = playQueue.tracks.indexOf(currentTrack);
   if (index < 0) return;
   const tracks = playQueue.tracks.slice(0, 500);
@@ -62,7 +61,7 @@ function syncPlayerState() {
                                     playQueue.repeat]);
   const now = Date.now();
   const where = { index, position: playQueue.position,
-                  time: audio.currentTime };
+                  time: playbackOffset() };
   if (queueJson !== lastSyncedQueue) {          // 队列变了: 全量 (大行, 别勤写)
     lastSyncedQueue = queueJson;
     lastTickSentAt = now;

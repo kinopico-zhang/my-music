@@ -1,0 +1,139 @@
+"""My Music HLS 切片测试 (2026-12-26 技术验证批投产)。
+
+覆盖: FLAC 解析/帧扫描、fMP4 盒结构 (dfLa full box + 段头 styp —— 这
+两处是 ffmpeg 对照修出来的, 少一个 AVFoundation/FFmpegDemuxer 直接
+拒开, 断言钉死防回潮)、切片落盘缓存 (mtime 失配重生成)、队列 m3u8
+(断点吸附/换曲 mtime 变更)、路由口 (鉴权 + 播列表 + 切片 404 路径)。
+带音频帧的 FLAC 在测试里手拼 (仓里的 seed 只拼元数据块没有帧);
+iOS 27 虚拟机上的实播验证另走 vphone 链 (ios-pwa-audio-survival 记忆)。"""
+import struct
+
+from app.music.hls_flac import parse_streaminfo, scan_frames
+from app.music.hls_mp4 import build_fragment, build_init
+from app.music.hls_segments import (QueueEntry, ensure_segments,
+                                    queue_playlist, snap_segment)
+from tests.music_audio_seed import _flac_bytes
+
+
+def _frame(number: int, payload: int = 96) -> bytes:
+    """合成一个头合法的 FLAC 帧 (44100/2ch/4096 样本; 音频体是填充字节,
+    结构测试不解码)。"""
+    header = bytes([0xFF, 0xF8, 0xC0, 0x10, number])
+    crc = 0
+    for byte in header:                 # CRC-8 poly 0x07 (与实现同法)
+        crc ^= byte
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x07) & 0xFF if crc & 0x80 else (crc << 1) & 0xFF
+    return header + bytes([crc]) + b"\x5a" * payload
+
+
+def _flac_with_frames(n_frames: int, total_samples: int = 88200) -> bytes:
+    body = b"".join(_frame(i) for i in range(n_frames))
+    return _flac_bytes(None, total_samples=total_samples) + body
+
+
+def test_flac_parse_and_scan():
+    data = _flac_with_frames(20)
+    info = parse_streaminfo(data)
+    assert (info.rate, info.channels, info.bps) == (44100, 2, 16)
+    assert info.streaminfo_raw[0] & 0x7F == 0            # STREAMINFO 块头在
+    frames = scan_frames(data)
+    assert len(frames) == 20
+    assert all(samples == 4096 for _, samples in frames)
+    # 音频体里的 0xFF 没造出第 21 帧: CRC8 把关 (扫出恰 20)
+
+
+def test_boxes_dfla_full_and_styp():
+    info = parse_streaminfo(_flac_with_frames(2))
+    init = build_init(info)
+    i = init.find(b"dfLa")
+    assert i > 0
+    assert struct.unpack(">I", init[i - 4:i])[0] == 8 + 4 + 38   # full box
+    assert init[i + 4] == 0 and init[i + 5:i + 8] == b"\x00\x00\x80"
+    assert b"mvex" in init and b"trex" in init and b"soun" in init
+    frag = build_fragment(1, 0, [(_frame(0, 40), 4096),
+                                 (_frame(1, 40), 4096)])
+    assert frag[4:8] == b"styp"                            # CMAF 段类型盒
+    # trun data_offset 指到 mdat body (从 moof 起算)
+    moof_at = frag.find(b"moof") - 4
+    moof_len = struct.unpack(">I", frag[moof_at:moof_at + 4])[0]
+    t = frag.find(b"trun") - 4
+    count = struct.unpack(">I", frag[t + 12:t + 16])[0]
+    offset = struct.unpack(">i", frag[t + 16:t + 20])[0]
+    assert count == 2
+    assert offset == moof_len + 8
+    assert frag[moof_at + moof_len + 8:moof_at + moof_len + 9] == b"\xff"
+
+
+def test_ensure_segments_cache(tmp_path):
+    src = tmp_path / "a.flac"
+    src.write_bytes(_flac_with_frames(70))   # ≈6.5s → 2 段
+    first = ensure_segments(tmp_path, 1, src, 123.0)
+    assert len(first) == 2
+    cdir = tmp_path / "hls-cache" / "1"
+    assert (cdir / "init.mp4").is_file() and (cdir / "s0.mp4").is_file()
+    s0_stamp = (cdir / "s0.mp4").stat().st_mtime_ns
+    assert ensure_segments(tmp_path, 1, src, 123.0) == first   # 命中缓存
+    assert (cdir / "s0.mp4").stat().st_mtime_ns == s0_stamp
+    # 源 mtime 变 → 重生成 (换短文件)
+    src.write_bytes(_flac_with_frames(12))
+    shorter = ensure_segments(tmp_path, 1, src, 456.0)  # 1.1s → 1 段
+    assert len(shorter) == 1
+
+
+def test_queue_playlist_and_snap():
+    text = queue_playlist([QueueEntry(5005, 100.0, [3.0, 3.0]),
+                           QueueEntry(5008, 200.0, [4.0, 4.0], 1)])
+    assert text.count("#EXT-X-MAP") == 2
+    assert "#EXT-X-DISCONTINUITY" in text
+    assert "/music/media/hls/5005/init.mp4?m=100" in text
+    assert "/music/media/hls/5008/s1.mp4?m=200" in text
+    assert "hls/5008/s0.mp4" not in text          # 断点吸附跳过 s0
+    assert text.strip().endswith("#EXT-X-ENDLIST")
+    assert snap_segment([3.0, 4.0], 0.5) == 0
+    assert snap_segment([3.0, 4.0], 3.5) == 1
+    assert snap_segment([3.0, 4.0], 99.0) == 1
+
+
+def test_hls_queue_route(auth, tmp_path, monkeypatch):
+    from app.music.library_database import (Album, Artist, Track,
+                                            session_factory)
+    from app.music.webapp import hls_routes
+
+    root = tmp_path / "music-library"
+    root.mkdir()
+    (root / "d").mkdir()
+    (root / "d" / "a.flac").write_bytes(_flac_with_frames(70))
+    (root / "d" / "b.flac").write_bytes(_flac_with_frames(12))
+    with session_factory()() as session:
+        artist = Artist(name="x", directory="d")
+        session.add(artist)
+        session.flush()
+        album = Album(title="t", artist_id=artist.id, directory="d",
+                      track_count=2, duration_seconds=6.0, added_at=1.0)
+        session.add(album)
+        session.flush()
+        session.add_all([
+            Track(album_id=album.id, title="A", file_path="d/a.flac",
+                  file_mtime=111.0, file_format="flac", duration_seconds=6.5),
+            Track(album_id=album.id, title="B", file_path="d/b.flac",
+                  file_mtime=222.0, file_format="flac", duration_seconds=1.1),
+            Track(album_id=album.id, title="C", file_path="d/c.flac",
+                  file_mtime=333.0, file_format="mp3", duration_seconds=9.9),
+        ])
+        session.commit()
+        ids = [row.id for row in session.query(Track).order_by(Track.id)]
+    monkeypatch.setattr(hls_routes, "_HLS_DIR", tmp_path)
+    resp = auth.get(f"/music/api/hls-queue?tracks={','.join(map(str, ids))}"
+                    f"&startTrack={ids[0]}&startAt=1.0")
+    assert resp.status_code == 200
+    assert "mpegurl" in resp.headers["content-type"]
+    body = resp.text
+    assert "hls/d" not in body and "c.flac" not in body       # 非 FLAC 不进
+    assert f"/music/media/hls/{ids[0]}/init.mp4?m=111" in body
+    assert f"/music/media/hls/{ids[1]}/init.mp4?m=222" in body
+    seg = auth.get(f"/music/media/hls/{ids[0]}/init.mp4?m=111")
+    assert seg.status_code == 200
+    assert seg.content[4:8] == b"ftyp"                    # init 段是 MP4
+    assert auth.get("/music/media/hls/999/init.mp4").status_code == 404
+    assert auth.get("/music/media/hls/1/../../etc/passwd").status_code == 404

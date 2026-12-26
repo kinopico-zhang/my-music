@@ -3,7 +3,8 @@
 // 时长库优先; 163 discardNetworkRetry 守卫 (script 竞态免疫)。
 "use strict";
 /* global prefetched, trackLocalCached, audioElement, createPlayQueue,
-          currentTrack: writable, directStreamURL, discardPrefetch, heroSnapHold,
+          currentTrack: writable, directStreamURL, discardPrefetch, hlsBegin,
+          heroSnapHold,
           loadLyrics, lyricsActiveIndex: writable, lyricsCache, lyricsViewOpen,
           logPlayback, noteAudioSourceChanged, pauseAudio, playQueue: writable,
           resetHealState,
@@ -111,6 +112,17 @@ async function loadTrack(track, autoplay, startTime = 0) {
   if (prefetchedURL) prefetched = null;    // 占位交给 audio, 别再 revoke
   else discardPrefetch();                  // 其余情况旧预取作废
   resetHealState();   // 1.8.166 换曲: 重试/打断旗复位 (core)
+  // 1.9.0 HLS 队列 (Safari+在线): 整条队列交给系统原生连播, 页面被
+  // iOS 挂起也照切 (12-26 病根); 拉取失败/首曲非 FLAC → false 老路兜底
+  if (await hlsBegin(track, autoplay, startTime)) {
+    audio.loop = false;   // 队列在播列表里, ended=列表尾 (老路才要 loop)
+    renderPlayerChrome();
+    if (queueViewOpen) renderQueueView();
+    if (lyricsViewOpen) loadLyrics();
+    updateMediaSession();
+    for (const listener of trackChangeListeners) listener(track);
+    return;
+  }
   audio.loop = true;  // 1.8.172 永不自然结束 (ended 关会话, 后台拒重开
   //  = error 4 的 WebKit 官方解释; loop 只跳回不结束, 会话永不关)
   renderPlayerChrome();

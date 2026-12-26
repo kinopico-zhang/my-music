@@ -30,7 +30,7 @@ def test_music_scrub_display_uses_library_duration():
     assert "renderTimes(audio.currentTime, playbackDuration());" in audio_js
     assert "audio.duration || 0" not in audio_js + slider_js   # 旧口径不许回来
     # 进度钳在 [0,1]: 库时长万一比实际音频长也不撑破进度条
-    assert "Math.min(1, Math.max(0, audio.currentTime / total))" in audio_js
+    assert "Math.min(1, Math.max(0, offset / total))" in audio_js  # 1.9.0 曲内口径
     # 锁屏进度同基准 (元素时长翻脸别把锁屏也带偏)
     assert "const duration = playbackDuration();" in session_js
     # 释放兜底: 指针捕获失灵时 pointerup 落不到垫子上, scrubbing 卡在
@@ -40,4 +40,4 @@ def test_music_scrub_display_uses_library_duration():
         encoding="utf-8")
     assert 'window.addEventListener("pointerup", release);' in slider_js
     assert 'window.addEventListener("pointercancel", release);' in slider_js
-    assert 'bindScrubber(audio);' in audio_js   # 1.8.145 滑杆整块住 slider, 这边接着调
+    assert 'bindScrubber();' in audio_js   # 1.9.0 落点走 seekPlaybackOffset (元素不传了)

@@ -165,7 +165,7 @@ def test_music_top_fallback_removed():
     # 1.8.140: +hero-snap 停稳补程拆分 (点歌撤补程随行);
         # 1.8.149: +player-thaw 回前台拆分; 1.8.155: +gap-pad 空窗静音垫
     scripts = re.findall(r'<script src="([^"]+)"', html)
-    assert len(scripts) == 76 and all("?v=" in src for src in scripts)
+    assert len(scripts) == 77 and all("?v=" in src for src in scripts)
     assert "js/music-dock-menu.js?v=" in html
     assert "js/music-playlists-pane.js?v=" in html
     assert "js/music-playlist-drag.js?v=" in html   # 1.8.17 拖拽换序

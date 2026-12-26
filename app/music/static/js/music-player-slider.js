@@ -5,7 +5,7 @@
 "use strict";
 /* exported enhanceSliderTouch, bindScrubber, renderTimes */
 /* global $, noteManualSeek, playbackDuration, formatPlaybackTime,
-          scrubbing: writable */
+          scrubbing: writable, seekPlaybackOffset */
 
 function enhanceSliderTouch(input) {
   const wrap = document.createElement("div");
@@ -56,12 +56,12 @@ function renderTimes(current, total) {
     `-${formatPlaybackTime(Math.max(0, (total || 0) - current))}`;
 }
 
-function bindScrubber(audio) {
+function bindScrubber() {   // 1.9.0 落点走 seekPlaybackOffset, 元素不直碰
   const scrubber = $("#fp-scrub");
   scrubber.addEventListener("input", () => {
     scrubbing = true;
     const total = playbackDuration();
-    const time = total * Number(scrubber.value) / 1000;
+    const time = total * Number(scrubber.value) / 1000;  // 拖动预览: 比例即曲内位置
     renderTimes(time, total);
     scrubber.style.setProperty("--fill", `${scrubber.value / 10}%`);
   });
@@ -70,7 +70,7 @@ function bindScrubber(audio) {
     scrubbing = false;
     const total = playbackDuration();
     noteManualSeek();   // 1.8.181 先记人为 seek 再落点: 拖回开头不算播完
-    audio.currentTime = total * Number(scrubber.value) / 1000;
+    seekPlaybackOffset(total * Number(scrubber.value) / 1000);   // 1.9.0 HLS 换算
   };
   scrubber.addEventListener("change", applyScrub);
   scrubber.addEventListener("touchend", applyScrub);
