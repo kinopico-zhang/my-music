@@ -139,9 +139,10 @@ function mediaSessionAction(action) {
       logPlayback("media-tap", "play");
       // 1.8.184 锁屏键当救援口 (真机实锤: iOS 后台把 blob 音频元件冻死
       // (位置停在半截零事件, 锁屏进度是外推假象), 用户没声音时第一反
-      // 应就是点锁屏播放键) —— 位置 8 秒没推进还挂着「在播」= 冻死,
-      // 普通起播救不动, 直接走饿死处置 (重挂/两连卡逐出换源)
-      if (!audioElement().paused && Date.now() - lastAdvanceAt > 8000) {
+      // 应就是点锁屏播放键) —— 位置 8 秒没推进 = 冻死或久暂停, 都走饿死
+      // 处置 (重挂续播; 两连卡=同一处死, 逐出换源) —— 不看 paused: 冻死
+      // 后先点暂停再点播放是自然动作, 普通起播救不动冻死的元件
+      if (Date.now() - lastAdvanceAt > 8000) {
         healStarvedPlayback();
         return;
       }
