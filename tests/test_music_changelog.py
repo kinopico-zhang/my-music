@@ -9,7 +9,7 @@ from tests.music_static_files import MUSIC_STATIC
 def test_versions_wellformed():
     """独立版本线从 1.0.0 起; 每版字段齐全, 文案是用户视角的一句话。"""
     vs = changelog.entries()
-    assert [v.version for v in vs] == ["1.9.3", "1.9.2", "1.9.1", "1.9.0", "1.8.184", "1.8.183", "1.8.182", "1.8.181", "1.8.180", "1.8.179", "1.8.178", "1.8.177", "1.8.176", "1.8.175", "1.8.174", "1.8.173", "1.8.172", "1.8.171", "1.8.170", "1.8.169", "1.8.168", "1.8.167", "1.8.166", "1.8.165", "1.8.164", "1.8.163", "1.8.162", "1.8.161", "1.8.160", "1.8.159", "1.8.158", "1.8.157", "1.8.156", "1.8.155", "1.8.154", "1.8.153", "1.8.152", "1.8.151", "1.8.150", "1.8.149", "1.8.148", "1.8.147", "1.8.145", "1.8.144", "1.8.143",  # pylint: disable=line-too-long
+    assert [v.version for v in vs] == ["1.9.4", "1.9.3", "1.9.2", "1.9.1", "1.9.0", "1.8.184", "1.8.183", "1.8.182", "1.8.181", "1.8.180", "1.8.179", "1.8.178", "1.8.177", "1.8.176", "1.8.175", "1.8.174", "1.8.173", "1.8.172", "1.8.171", "1.8.170", "1.8.169", "1.8.168", "1.8.167", "1.8.166", "1.8.165", "1.8.164", "1.8.163", "1.8.162", "1.8.161", "1.8.160", "1.8.159", "1.8.158", "1.8.157", "1.8.156", "1.8.155", "1.8.154", "1.8.153", "1.8.152", "1.8.151", "1.8.150", "1.8.149", "1.8.148", "1.8.147", "1.8.145", "1.8.144", "1.8.143",  # pylint: disable=line-too-long
                                    "1.8.142", "1.8.141", "1.8.140",
                                        "1.8.133", "1.8.132", "1.8.131", "1.8.130", "1.8.129",
                                        "1.8.128", "1.8.127", "1.8.126", "1.8.125",
@@ -69,7 +69,7 @@ def test_versions_wellformed():
                                        "1.5.1", "1.5.0", "1.4.1", "1.4.0",
                                        "1.3.0", "1.2.1", "1.2.0", "1.1.0",
                                        "1.0.0"]
-    assert vs[0].date == "2026-12-26"   # 1.9.3 (生长型回滚)
+    assert vs[0].date == "2026-12-27"   # 1.9.4 (壳自愈全量化)
     kinds = {it.kind for it in vs[0].items}
     assert kinds <= {"新增", "改进", "修复"}   # 合并批次 (单功能批次不硬凑别的类)
     for v in vs:
@@ -142,15 +142,16 @@ def test_changelog_link_in_music_menu(auth):
 
 
 def test_music_build_endpoint(auth):
-    """1.8.182 壳自愈探针: /music/api/build 现读 music.html 的
-    audio-events ?v= (单一真相, 不另抄常量), no-cache —— 页面开局对它,
-    落后就地自刷 (见 test_music_play_hang_wiring 的接线钉)。"""
+    """1.9.4 壳自愈探针全量化: /music/api/build 现读 music.html 全部脚本
+    ?v= (单看 audio-events 分不清同号不同批 —— 真机吃 1.9.2 毒壳 21 小时
+    实锤), no-cache —— 页面逐脚本对照, 落后就地自刷。"""
+    import re
     resp = auth.get("/music/api/build")
     assert resp.status_code == 200
     assert resp.headers["cache-control"] in ("no-cache", "no-store")
     html = (MUSIC_STATIC / "music.html").read_text(encoding="utf-8")
-    import re
-    match = re.search(r"music-player-audio-events\.js\?v=(\d+)", html)
-    assert match, "music.html 里找不到 audio-events ?v="
-    assert resp.json() == {"player": match.group(1)}
-    assert int(resp.json()["player"]) >= 44   # 1.8.181 起的双路判定批
+    scripts = dict(re.findall(r'src="/music/static/js/([^"?]+)\?v=(\d+)"', html))
+    assert resp.json() == {"scripts": scripts}
+    assert len(scripts) >= 30                       # 脚本表不空
+    assert scripts["music-player-hls.js"]           # HLS 批的脚本在表里
+    assert int(scripts["music-player-audio-events.js"]) >= 44

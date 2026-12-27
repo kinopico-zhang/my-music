@@ -25,7 +25,7 @@ def test_stale_shell_reloads_once(e2e_server, e2e_browser):
     ctx.route("**/music/api/build*",
               lambda route: route.fulfill(status=200,
                                           content_type="application/json",
-                                          body='{"player":"99999"}'))
+                                          body='{"scripts":{"music-player-audio-events.js":"99999"}}'))
     page = ctx.new_page()
     page.goto(e2e_server["base"] + "/music/", wait_until="domcontentloaded")
     page.wait_for_function("window.__shellHealLoads >= 2", timeout=20000)  # 刷过一轮

@@ -25,11 +25,23 @@ logPlayback("boot", (currentTrack
 // 对一次版本, 落后就地刷一版: 刷时网络必醒 (本探针刚走通); sessionStorage
 // 防循环, 没刷成下一局开局再试。
 fetch("/music/api/build").then((response) => response.json()).then((build) => {
-  const own = Number(scriptVer("music-player-audio-events.js") || 0);
-  if (Number(build.player || 0) > own
-      && !sessionStorage.getItem("__musicShellReload")) {
+  // 1.9.4 全量对照: 单看 audio-events 分不清同号不同批 (真机吃旧毒壳
+  // 21 小时实锤) — 逐脚本比, 多了/少了/版本不同都算旧
+  const remote = build.scripts || {};
+  const own = {};
+  for (const el of document.querySelectorAll("script[src*=\"/js/\"]")) {
+    const hit = /\/js\/([^/?]+)\?v=(\d+)/.exec(el.src);
+    if (hit) own[hit[1]] = hit[2];
+  }
+  const names = new Set([...Object.keys(own), ...Object.keys(remote)]);
+  let staleName = "";
+  for (const name of names) {
+    if (own[name] !== remote[name]) { staleName = name; break; }
+  }
+  if (staleName && !sessionStorage.getItem("__musicShellReload")) {
     sessionStorage.setItem("__musicShellReload", "1");
-    logPlayback("stale-shell", `v${own}→v${build.player} 自愈刷新`);
+    logPlayback("stale-shell",
+                `${staleName} ${own[staleName] || "?"}→${remote[staleName] || "?"} 自愈刷新`);
     location.reload();
   }
 }).catch(() => {});   // 离线开局不碍事: 下次再对
