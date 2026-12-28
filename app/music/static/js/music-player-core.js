@@ -57,11 +57,17 @@ function healStarvedPlayback() {
   starveLastPos = at;
   starveStrikes += 1;
   lastAdvanceAt = Date.now();   // 出手即起算: 重挂自己也要一个完整窗口
-  if (hlsQueueActive()) {   // 1.9.0 HLS 冻死: 重建播列表 = 全新 URL (295518)
-    logPlayback("starved-thaw", `@${Math.round(at)}s hls 队列重挂`);
-    hlsBegin(currentTrack, true, playbackOffset()).then((ok) => {
-      if (!ok) unlockPlay().catch(() => updatePlayButtons());
-    });
+  if (hlsQueueActive()) {   // 1.9.10: 一档重挂队列; 同位再卡 = 装载僵尸
+    if (starveStrikes <= 1) {   // (play() 挂起 1.8.147 病 / 媒体判重拒载)
+      logPlayback("starved-thaw", `@${Math.round(at)}s hls 队列重挂`);
+      hlsBegin(currentTrack, true, playbackOffset()).then((ok) => {
+        if (!ok) unlockPlay().catch(() => updatePlayButtons());
+      });
+      return;
+    }
+    logPlayback("starved-remount", `@${Math.round(at)}s hls 重踢装载`);
+    audio.load();   // 装载算法重来: m3u8 挂上但一字节不拉的僵尸实锤
+    startAudio().catch(() => updatePlayButtons());
     return;
   }
   if (starveStrikes === 1) {

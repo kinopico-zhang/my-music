@@ -38,7 +38,7 @@ def _flac_rows(library: Session, ids: list[int]) -> dict[int, Track]:
 
 @router.get("/hls-queue")
 def hls_queue(tracks: str, startTrack: int = 0, startAt: float = 0.0,  # pylint: disable=invalid-name
-              loop: int = 0,
+              loop: int = 0, _r: int = 0,
               request: Request = None,  # type: ignore[assignment]
               users: Session = Depends(database.get_users_db),
               library: Session = Depends(get_db)) -> Response:
@@ -57,7 +57,8 @@ def hls_queue(tracks: str, startTrack: int = 0, startAt: float = 0.0,  # pylint:
     else:
         entries = _queue_entries(ordered, startTrack, startAt)
     _kick_slice(entries[:PLAYLIST_AHEAD], ordered, base)   # 1.9.7 全队列预热
-    body = queue_playlist(entries) if entries else _EMPTY_TEXT
+    body = queue_playlist(entries, render=_r) if entries \
+        else _EMPTY_TEXT   # _r 回声: 客户端每次重建必新 URL
     return Response(body, media_type="application/vnd.apple.mpegurl",
                     headers={"Cache-Control": "no-cache"})
 

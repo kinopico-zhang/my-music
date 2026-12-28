@@ -166,26 +166,25 @@ class QueueEntry:
     start_seg: int = 0
 
 
-def queue_playlist(entries: list[QueueEntry], live: bool = False) -> str:
-    """拼队列 m3u8 (多曲 EXT-X-DISCONTINUITY 相接)。段地址带 ?m= 源
-    mtime: 不可变缓存 + 源文件换字节自动失效。live=True 生长型 (EVENT,
-    不带 ENDLIST): AVPlayer 播到列表尾前自己回来重取, 服务端每次多长
-    几首 —— 取列表的是系统播放器不是页面, 页面被挂起也照跑 (1.9.2)。"""
+def queue_playlist(entries: list[QueueEntry], render: int = 0) -> str:
+    """拼队列 m3u8 (多曲 EXT-X-DISCONTINUITY 相接)。段地址 ?m= 源
+    mtime + ?r={render+组序}: 不可变缓存; **r 每组一号** —— 同 URL 的
+    段媒体 AVPlayer 判「已播过」: 拒载 (ready=0 僵尸)、跳尾、自环一圈
+    就 ended 全是它 (1.9.10 真机实锤); 各圈独立地址, ×3 自环的跑道才
+    真铺得上。"""
     lines = ["#EXTM3U", "#EXT-X-VERSION:7",
              f"#EXT-X-TARGETDURATION:{TARGET_DURATION}",
-             "#EXT-X-PLAYLIST-TYPE:EVENT" if live
-             else "#EXT-X-PLAYLIST-TYPE:VOD"]
+             "#EXT-X-PLAYLIST-TYPE:VOD"]
     for idx, entry in enumerate(entries):
+        suffix = f"?m={entry.mtime:.0f}&r={render + idx}"
         if idx > 0:
             lines.append("#EXT-X-DISCONTINUITY")
         lines.append(f'#EXT-X-MAP:URI="/music/media/hls/{entry.tid}/init.mp4'
-                     f'?m={entry.mtime:.0f}"')
+                     f'{suffix}"')
         for seg in range(entry.start_seg, len(entry.durations)):
             lines.append(f"#EXTINF:{entry.durations[seg]:.3f},")
-            lines.append(f'/music/media/hls/{entry.tid}/s{seg}.mp4'
-                         f'?m={entry.mtime:.0f}')
-    if not live:
-        lines.append("#EXT-X-ENDLIST")
+            lines.append(f'/music/media/hls/{entry.tid}/s{seg}.mp4{suffix}')
+    lines.append("#EXT-X-ENDLIST")
     return "\n".join(lines) + "\n"
 
 

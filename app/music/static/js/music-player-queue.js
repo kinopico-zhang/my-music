@@ -53,6 +53,16 @@ function playerToggle() {
     // AbortError = 半路被换源/暂停打断 (正常接力), 只有真的被浏览器拦才提示
     if (e && e.name === "NotAllowedError") toast("播放被浏览器拦了, 再点一次");
   });
+  // 1.9.10 僵尸重踢: play() 挂起 (1.8.147 病) = 装载根本不起动 — 4 秒后
+  // 还 paused 且一字节没拉 (ready<1) 就 load() 重踢装载 (真机实锤: 换代
+  // 重建后 m3u8 挂上了, AVPlayer 一个 init 都不取, 只能重启应用救)
+  setTimeout(() => {
+    if (audio.paused && audio.readyState < 1 && !audio.ended) {
+      logPlayback("tap-zombie-kick", `ready=${audio.readyState} load 重踢`);
+      audio.load();
+      startAudio().catch(() => {});
+    }
+  }, 4000);
 }
 
 function playerNext(forceAutoplay) {

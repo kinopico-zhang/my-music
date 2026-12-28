@@ -35,6 +35,7 @@ def test_queue_playlist_and_snap():
     assert text.count("#EXT-X-MAP") == 2
     assert "#EXT-X-DISCONTINUITY" in text
     assert "/music/media/hls/5005/init.mp4?m=100" in text
+    assert "init.mp4?m=100&r=0" in text and "s1.mp4?m=200&r=1" in text
     assert "/music/media/hls/5008/s1.mp4?m=200" in text
     assert "hls/5008/s0.mp4" not in text          # 断点吸附跳过 s0
     assert text.strip().endswith("#EXT-X-ENDLIST")
