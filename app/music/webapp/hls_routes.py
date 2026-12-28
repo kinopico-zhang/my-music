@@ -56,7 +56,7 @@ def hls_queue(tracks: str, startTrack: int = 0, startAt: float = 0.0,  # pylint:
         entries = (entries * 3)[:64] if entries else entries   # 1.9.3 回 VOD 自环
     else:
         entries = _queue_entries(ordered, startTrack, startAt)
-    _kick_slice(entries[:2], ordered, base)   # 1.9.5 头两首后台先切: 点击就播
+    _kick_slice(entries[:PLAYLIST_AHEAD], ordered, base)   # 1.9.7 全队列预热
     body = queue_playlist(entries) if entries else _EMPTY_TEXT
     return Response(body, media_type="application/vnd.apple.mpegurl",
                     headers={"Cache-Control": "no-cache"})
@@ -104,8 +104,9 @@ def _queue_entries(ordered: list[Track],
 
 def _kick_slice(entries: list[QueueEntry], ordered: list[Track],
                 base: Path | None) -> None:
-    """m3u8 已回, 播放器马上去取头几段 —— 后台先把头两首切出来 (懒生成
-    的提速垫: 段请求到达时多半已切好, 点击到出声 ~1 秒)。"""
+    """m3u8 已回 —— 后台把整条队列 (≤20 首, 1.9.7 从头两首扩全量:
+    播放器追到边界时多半已切好; 过期/换代缓存也在这里重烤) 切到位。
+    ensure_segments 自带新鲜检查 (新鲜秒回) 与同曲锁 (不双烤)。"""
     if base is None:
         return
     rows = {row.id: row for row in ordered}
@@ -115,9 +116,6 @@ def _kick_slice(entries: list[QueueEntry], ordered: list[Track],
             row = rows.get(entry.tid)
             if row is None:
                 continue
-            if (hls_segments.cache_dir(_HLS_DIR, entry.tid)
-                    / "meta.json").exists():
-                continue        # 已切过
             try:
                 hls_segments.ensure_segments(_HLS_DIR, entry.tid,
                                              base / row.file_path,
@@ -137,14 +135,17 @@ def hls_media(track_id: int, name: str,
               library: Session = Depends(get_db)) -> Response:
     """切片/init 文件 (?m= mtime 定版本)。1.9.5 懒生成: 文件还没有就
     现场切这首 (播放器来取时才切 —— 它本就有几个 targetduration 的缓冲
-    余量, 一两秒生成无感), 切不了 404。"""
+    余量, 一两秒生成无感), 切不了 404。1.9.7 直发闸门: 文件在也先验
+    新鲜 (换代/源 mtime 变了照发旧字节 = 修了等于没修)。"""
     _require_user(request, users)
     if name != "init.mp4" and not _SEG_NAME.fullmatch(name):
         return Response("bad name", status_code=404)
     path = hls_segments.cache_dir(_HLS_DIR, track_id) / name
-    if not path.is_file():
-        row = library.get(Track, track_id)
-        base = music_directory()
+    row = library.get(Track, track_id)
+    base = music_directory()
+    fresh = (row is not None
+             and hls_segments.is_fresh(_HLS_DIR, track_id, row.file_mtime))
+    if not path.is_file() or not fresh:
         if row is None or base is None or row.file_format != "flac":
             return Response("not generatable", status_code=404)
         try:

@@ -1,9 +1,9 @@
 """My Music HLS 帧扫描测试: CRC8/CRC16 两道校验、假同步拒绝
 (1.9.5c 真凶 — 老扫描器劈帧进切片, AVPlayer 撞上趴窝)。"""
+from app.music.hls_flac import _crc16, parse_streaminfo, scan_frames
+from app.music.hls_segments import QueueEntry, queue_playlist, snap_segment
 from tests.music_audio_seed import _flac_bytes
 from tests.test_music_hls import _flac_with_frames, _frame
-from app.music.hls_flac import parse_streaminfo, scan_frames
-from app.music.hls_segments import QueueEntry, queue_playlist, snap_segment
 
 
 def test_flac_parse_and_scan():
@@ -41,3 +41,20 @@ def test_queue_playlist_and_snap():
     assert snap_segment([3.0, 4.0], 0.5) == 0
     assert snap_segment([3.0, 4.0], 3.5) == 1
     assert snap_segment([3.0, 4.0], 99.0) == 1
+
+
+def test_crc16_known_vector():
+    """查表 CRC-16 (poly 0x8005, init 0) 对标准检验值 — 提速不能改语义。"""
+    assert _crc16(b"123456789") == 0xFEE8
+    # 与帧构造器 (逐位参考实现) 逐字节等价
+    assert _crc16(b"\x5a" * 300) == _reference_crc16(b"\x5a" * 300)
+
+
+def _reference_crc16(data: bytes) -> int:
+    crc = 0
+    for byte in data:
+        crc ^= byte << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x8005) & 0xFFFF if crc & 0x8000 \
+                else (crc << 1) & 0xFFFF
+    return crc

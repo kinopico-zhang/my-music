@@ -6,6 +6,19 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_9: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.9.7", date="2026-12-28", items=[
+    ChangelogItem(kind="修复", text="修了「昨天那版修复压根没生效, "
+                                   "同一首歌还在同一个位置停」: 修"
+                                   "的是切片机, 但切片机切过的旧"
+                                   "存货没有作废 —— 播放器来取片"
+                                   "时只看文件在不在、不看新鲜不"
+                                   "新鲜, 坏存货照发 (缓存目录的"
+                                   "时间戳停在修复上线前一秒, 实"
+                                   "锤); 现在每片都验过新鲜才发, "
+                                   "过期的当场重切, 整条歌单的存货"
+                                   "也提前在后台换新, 大文件切片"
+                                   "提速约十倍"),
+]),
     ChangelogVersion(version="1.9.6", date="2026-12-28", items=[
     ChangelogItem(kind="修复", text="修了「放到某一首就停住、怎么点都"
                                    "不切歌」: 个别歌的音频数据里天然长"

@@ -1,14 +1,14 @@
 """My Music HLS 切片 · 曲目切片生成与缓存 (2026-12-26 技术验证批投产)。
 
-每首 FLAC 生成: init.mp4 + s{n}.mp4 (~6s 一段) + meta.json (段时长表,
-源 mtime 失配即重生成)。落盘 data/hls-cache/{track_id}/, 原子写
-(tmp+rename) 防半成品被吐出去; m3u8 的段地址带 ?m={mtime} —— 源文件换
-字节后 URL 变, 不可变缓存自动失效。队列播放列表把多首曲用
-EXT-X-DISCONTINUITY 拼成一条系统原生连播的流 (iOS AVFamily 实测:
-切歌发生在媒体管线, 页面被挂起也照切 —— 绕过 iOS 26/27 PWA 页面挂起病)。
+每首 FLAC 生成: init.mp4 + s{n}.mp4 (~6s 一段) + meta.json (段时长表)。
+落盘 data/hls-cache/{track_id}/, 原子写防半成品; 段地址带 ?m={mtime}。
+队列播放列表把多首曲用 EXT-X-DISCONTINUITY 拼成一条系统原生连播的流
+(切歌发生在媒体管线, 页面被挂起也照切 —— 绕过 iOS 26/27 PWA 挂起病)。
 """
 import json
 import math
+import threading
+from typing import Any
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -39,19 +39,32 @@ def segment_count(db_duration: float, rate: int = 44100) -> int:
     return max(1, math.ceil(frames / frames_per_segment(rate)))
 
 
-def durations_for(base: Path, track_id: int, mtime: float,
-                  db_duration: float, rate: int = 44100) -> list[float]:
-    """m3u8 的段时长表: 已切片的用真值 (meta.json, 一次 stat 的事),
-    没切的按帧数学估 (与切片器同口径) —— 列表秒回 (1.9.5 懒生成: 冷
-    歌单不再同步切 10~25 秒; 1.9.5b 段数承诺精确到帧)。"""
+def _load_fresh_meta(base: Path, track_id: int,
+                     mtime: float) -> dict[str, Any] | None:
+    """新鲜 meta 或 None (mtime 失配/换代/没有都算不新鲜)。"""
     try:
-        meta = json.loads((cache_dir(base, track_id) / "meta.json")
-                          .read_text(encoding="utf-8"))
+        meta: dict[str, Any] = json.loads(
+            (cache_dir(base, track_id) / "meta.json").read_text(encoding="utf-8"))
         if (abs(meta.get("mtime", -1) - mtime) < 0.5
                 and meta.get("gen") == _SCANNER_GEN):
-            return [float(x) for x in meta["durations"]]
+            return meta
     except (OSError, ValueError, KeyError):
         pass
+    return None
+
+
+def is_fresh(base: Path, track_id: int, mtime: float) -> bool:
+    """缓存直发闸门: 文件在 ≠ 能发 —— 照发旧毒段 = 修了等于没修。"""
+    return _load_fresh_meta(base, track_id, mtime) is not None
+
+
+def durations_for(base: Path, track_id: int, mtime: float,
+                  db_duration: float, rate: int = 44100) -> list[float]:
+    """m3u8 的段时长表: 已切片用真值 (meta), 没切按帧数学估 (同口径)
+    —— 列表秒回 (1.9.5 懒生成; 1.9.5b 段数承诺精确到帧)。"""
+    meta = _load_fresh_meta(base, track_id, mtime)
+    if meta is not None:
+        return [float(x) for x in meta["durations"]]
     # 估段与切片器同一套帧数学 (段长=真实帧段长, 尾段吃余数) — 段数
     # 承诺必须逐段对上, 撞 404 会全停 (真机 VIVA 56 vs 55 实锤)
     count = segment_count(db_duration, rate)
@@ -63,17 +76,31 @@ def durations_for(base: Path, track_id: int, mtime: float,
 def ensure_segments(base: Path, track_id: int, src: Path,
                     mtime: float, db_duration: float = 0.0,
                     rate: int = 44100) -> list[float]:
-    """该曲的段时长表 (秒); 缓存新鲜直接回, 过期/没有就现生成落盘。
-    失败抛异常 (调用方跳过这首, 不炸整条队列)。"""
+    """段时长表 (秒); 缓存新鲜直接回, 过期/没有就现生成落盘 (同曲锁
+    防双烤)。失败抛异常 (调用方跳过这首, 不炸整条队列)。"""
+    with _track_lock(track_id):
+        return _ensure_segments_locked(base, track_id, src,
+                                       mtime, db_duration, rate)
+
+
+_GEN_LOCKS: dict[int, threading.Lock] = {}
+_GEN_LOCKS_GUARD = threading.Lock()
+
+
+def _track_lock(track_id: int) -> threading.Lock:
+    """同曲互斥: 预热线程与段请求不双烤一炉; 后来者等锁, 醒来多半已命中。"""
+    with _GEN_LOCKS_GUARD:
+        return _GEN_LOCKS.setdefault(track_id, threading.Lock())
+
+
+def _ensure_segments_locked(base: Path, track_id: int, src: Path,
+                            mtime: float, db_duration: float = 0.0,
+                            rate: int = 44100) -> list[float]:
     cdir = cache_dir(base, track_id)
     meta_path = cdir / "meta.json"
-    try:
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        if (abs(meta.get("mtime", -1) - mtime) < 0.5
-                and meta.get("gen") == _SCANNER_GEN):
-            return [float(x) for x in meta["durations"]]
-    except (OSError, ValueError, KeyError):
-        pass
+    meta = _load_fresh_meta(base, track_id, mtime)
+    if meta is not None:
+        return [float(x) for x in meta["durations"]]
     info, data, frames = read_track(src)
     if info.rate <= 0:
         raise ValueError(f"#{track_id}: bad rate")
