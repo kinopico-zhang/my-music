@@ -55,8 +55,11 @@ function seekPlaybackOffset(seconds) {
   }
   const seg = hlsTimeline[hlsTimelineIndexAt(audio.currentTime)];
   if (!seg) return;
-  audio.currentTime = Math.max(seg.start, Math.min(seconds, seg.end) - seg.base
-                               + seg.start);
+  // 1.9.11 坐标系修正: seconds 是曲内位置 — 先映回本组的队列区间再钳,
+  // 老公式拿曲内秒去和队列尾 (几百秒) 比, 拖到 base 之前全被钳回组头
+  // (恢复起播的断点 = 真机「拖不动, 老弹回中间」实锤)
+  audio.currentTime = Math.max(seg.start,
+    Math.min(seconds - seg.base + seg.start, seg.end));
 }
 
 function hlsTimelineIndexAt(time) {
@@ -93,11 +96,12 @@ function hlsParse(text) {
     落不了地 (离线/拉取炸/首曲非 FLAC 被滤) 返回 false 走老路。 */
 async function hlsBegin(track, autoplay, startTime) {
   if (!playQueue || !track || !hlsSupported()) return false;
-  const ids = playQueue.tracks.map((t) => t.track_id).join(",");
-  const looping = playQueue.repeat !== "one";   // 1.9.3 VOD 自环 3 圈 (生长型实验回滚)
+  // 1.9.11: 单曲循环只装当前曲 (m3u8 一遍, ended→重开); 列表装整窗
+  const ids = playQueue.repeat === "one" ? String(track.track_id)
+    : playQueue.tracks.map((t) => t.track_id).join(",");
   const url = `/music/api/hls-queue?tracks=${ids}&startTrack=${track.track_id}`
-    + `&startAt=${Math.max(0, startTime || 0)}${looping ? "&loop=3" : ""}`
-    + `&_r=${++hlsURLSeq}`;   // 1.9.9 防重: 同参重建也必是真新 URL (src 同串不重载, 重建全成哑弹)
+    + `&startAt=${Math.max(0, startTime || 0)}`
+    + `&_r=${++hlsURLSeq}`;   // 1.9.9 防重: 同参重建也必是真新 URL
   let text;
   try {
     text = await (await fetch(url)).text();

@@ -176,8 +176,8 @@ def test_hls_lazy_generation(auth, tmp_path, monkeypatch):
     playlist = auth.get(f"/music/api/hls-queue?tracks={tid}&loop=3").text
     assert _time.perf_counter() - t0 < 0.5
     assert f"/music/media/hls/{tid}/init.mp4?m=111" in playlist
-    # 估段口径: 6.5s → 2 段/圈; 单曲歌单 ×3 圈 → 3 组
-    assert playlist.count("#EXT-X-MAP") == 3
+    # 1.9.11 自环退役: loop 参数忽略, m3u8 一遍到底 → 单组
+    assert playlist.count("#EXT-X-MAP") == 1
     assert "s0.mp4" in playlist and "s1.mp4" in playlist
     assert "s2.mp4" not in playlist
     # 段请求 → 现切 → 200 (缓存被清也照切), 且段数与 m3u8 一致
@@ -189,5 +189,5 @@ def test_hls_lazy_generation(auth, tmp_path, monkeypatch):
                       .read_text(encoding="utf-8"))
     assert len(meta["durations"]) == 2      # 与 m3u8 的估段数一致
     # 切完之后: m3u8 用真值 (meta), 不再是均分估计
-    playlist2 = auth.get(f"/music/api/hls-queue?tracks={tid}&loop=3").text
+    playlist2 = auth.get(f"/music/api/hls-queue?tracks={tid}").text
     assert "s1.mp4" in playlist2

@@ -37,4 +37,4 @@ def test_music_hls_queue_integration_wiring():
     assert persist_js.count("playbackOffset()") == 2
     assert "playbackOffset()" in ms_js            # 锁屏 positionState
     assert "hls\\/(\\d+)\\/init" in hls_js          # m3u8 时间轴解析
-    assert "js/music-player-hls.js?v=7" in html
+    assert "js/music-player-hls.js?v=8" in html

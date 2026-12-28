@@ -2,7 +2,7 @@
 // 顶到 200 行帽): 陈货判废 / HLS 假完防御 / 老路假完重挂 + 截断换血 /
 // 单曲循环 / 队尾续播。守卫状态住这里; 换源那半经 noteEndedSourceChanged。
 "use strict";
-/* global autoCache, currentTrack, directStreamURL, downloads,
+/* global autoCache, currentTrack, directStreamURL, downloads, hlsBegin,
           hlsBegin, hlsQueueActive, hlsQueueTotal, hlsRebuildNext,
           logPlayback, noteRepeatLoop, playbackDuration, playbackOffset,
           playQueue, playerNext, resetHealState, startAudio,
@@ -33,6 +33,18 @@ function bindPlayerEnded(audio) {
     // 陈货 ended 判废: 换源 1.5s 内 = 残事件, 丢弃
     if (Date.now() - srcChangedAt < 1500) {
       logPlayback("stale-ended-drop", "换源残事件");
+      return;
+    }
+    // 1.9.11 单曲循环要在 HLS 分支前 (队列模式的 m3u8 也会到尾):
+    // HLS 从头重开一条 (全新 URL), 老路倒回 0 续播
+    if (playQueue && playQueue.repeat === "one") {
+      noteRepeatLoop();                  // 每圈都算一遍
+      if (hlsQueueActive()) {
+        hlsBegin(currentTrack, true, 0).catch(() => updatePlayButtons());
+        return;
+      }
+      audio.currentTime = 0;
+      startAudio().catch(() => {});
       return;
     }
     if (hlsQueueActive()) {

@@ -6,6 +6,17 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_9: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.9.11", date="2026-12-28", items=[
+    ChangelogItem(kind="修复", text="修了拖进度条老是弹回中间"
+                                   "一个位置、歌单最后几首像单曲"
+                                   "循环一样打转还不从头播: 拖条的"
+                                   "位置换算把两套时间线搞混了, 拖"
+                                   "到恢复点之前全被弹回原处; 播放"
+                                   "列表末尾的备播设计会让最后一首"
+                                   "连播三遍才换歌 — 现在列表一遍到"
+                                   "底、放完就接, 单曲循环也是真正"
+                                   "的从头再来。"),
+]),
     ChangelogVersion(version="1.9.10", date="2026-12-28", items=[
     ChangelogItem(kind="修复", text="修了「点播放没反应, 只能"
                                    "重启应用」: 重建播列表时新"

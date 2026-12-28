@@ -51,11 +51,11 @@ def hls_queue(tracks: str, startTrack: int = 0, startAt: float = 0.0,  # pylint:
     base = music_directory()
     if not ordered or base is None:
         return _empty_playlist()
-    if loop:
-        entries = _queue_entries(ordered, startTrack, startAt)
-        entries = (entries * 3)[:64] if entries else entries   # 1.9.3 回 VOD 自环
-    else:
-        entries = _queue_entries(ordered, startTrack, startAt)
+    # 1.9.11 自环退役: m3u8 一遍到底 (循环全靠 ended→重建链; 队尾自环
+    # = 最后一首连播三遍才换歌, 真机被当「单曲循环卡死」实报)。loop 参数
+    # 忽略 (旧壳还发着, 兼容)
+    _ = loop
+    entries = _queue_entries(ordered, startTrack, startAt)
     _kick_slice(entries[:PLAYLIST_AHEAD], ordered, base)   # 1.9.7 全队列预热
     body = queue_playlist(entries, render=_r) if entries \
         else _EMPTY_TEXT   # _r 回声: 客户端每次重建必新 URL

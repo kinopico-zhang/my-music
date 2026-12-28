@@ -145,7 +145,7 @@ def test_music_shell_self_heal_wiring():
     assert "location.reload();" in boot_js
     assert "registration.update()" in boot_js    # 24h 节流外的显式催更
     assert 'cache: "no-store"' in sw             # 壳取用不走 HTTP 缓存
-    assert "music-shell-v150" in sw
+    assert "music-shell-v151" in sw
     assert '@api_router.get("/build")' in routes
     assert '{"scripts": scripts}' in routes    # 1.9.4 全量脚本表
     assert 'js/music-player-boot.js?v=8"' in html
