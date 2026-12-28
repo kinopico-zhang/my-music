@@ -6,9 +6,10 @@
 // 1.8.77); 当前曲走流时也 fire-and-forget 落缓存 (边播边存, 用户口径
 // 「点击播放就边缓存边播放」)。预取不经 SW (iOS 冻 SW 会掐音频)。
 "use strict";
-/* global autoCacheStash, currentTrack, directStreamURL, playQueue,
-          playerCurrentTrackId, prefetched: writable, prefetchSequence: writable,
-          queueUpcoming, resolveTrackSource, trackLocalCached, audioElement */
+/* global autoCacheStash, currentTrack, directStreamURL, hlsQueueActive,
+          playQueue, playerCurrentTrackId, prefetched: writable,
+          prefetchSequence: writable, queueUpcoming, resolveTrackSource,
+          trackLocalCached, audioElement */
 /* exported discardPrefetch, prefetchNextTrack */
 
 /** 地平线: 未来这么多秒的音频全在本地 (用户口径「缓存未来 1 分钟」)。 */
@@ -18,6 +19,11 @@ const PREFETCH_HORIZON_S = 60;
     下一首进 prefetched 槽秒切, 其余 autoCacheStash; 当前曲走流也补拉。 */
 function prefetchNextTrack() {
   if (!playQueue || playQueue.repeat === "one") return;   // 单曲循环没有"下一曲"
+  // 1.9.8 HLS 队列期预取哑火: 队列由 AVPlayer 自己缓冲, 页面再整曲拉
+  // 文件 = 同一根管子两台抽水机 (真机实锤: 切进第 2 首那拍预取开拉第
+  // 3 首 8.2MB, 80+ 个请求灌 4 分钟, 段请求被饿死 → 段缓冲耗尽就地哑;
+  // stalled 事件还回手补一刀预取 = 死循环放大)
+  if (hlsQueueActive()) return;
   // 1.8.179 预取冷却: 落库刚失败 (写入层报错) 60 秒内不再拉 —— 带宽留给
   // 正在播的那首 (真机实锤: 预取死循环重拉同一首 6 次, 播放被饿死在 8 秒)
   if (Date.now() - (window.__musicStashFailAt || 0) < 60000) return;
@@ -111,4 +117,8 @@ function discardPrefetch() {
     URL.revokeObjectURL(prefetched.objectURL);
     prefetched = null;
   }
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { prefetchNextTrack, discardPrefetch };
 }

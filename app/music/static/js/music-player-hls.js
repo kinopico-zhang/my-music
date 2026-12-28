@@ -8,14 +8,21 @@
           noteAudioSourceChanged, playQueue: writable, prefetchLyrics,
           renderPlayerChrome, reportPlay, startAudio, trackChangeListeners,
           updateMediaSession, updatePlayButtons */
-/* exported hlsBegin, hlsQueueActive, hlsRebuildNext, hlsTimeTick,
-            hlsTimelineIndexAt, playbackOffset, seekPlaybackOffset */
+/* exported hlsBegin, hlsDeactivate, hlsQueueActive, hlsRebuildNext,
+            hlsTimeTick, hlsTimelineIndexAt, playbackOffset,
+            seekPlaybackOffset */
 
 let hlsTimeline = null;   // [{tid, start, base, end}] 队列时间轴 (m3u8 解析)
 let hlsOn = false;        // 当前源是否为 HLS 队列
 
 function hlsQueueActive() {
   return hlsOn;
+}
+
+/** 老路接管 (loadTrack 的 hlsBegin 兜底分支): 收 HLS 旗 —— 时间轴映射/
+    预取闸门/饿死救援分支全部回老路口径 (残留真旗 = 老路源被当队列记账)。 */
+function hlsDeactivate() {
+  hlsOn = false;
 }
 
 function hlsSupported() {

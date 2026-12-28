@@ -6,6 +6,20 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_9: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.9.8", date="2026-12-28", items=[
+    ChangelogItem(kind="修复", text="修了「放到第三、四首歌就没"
+                                   "声」: 新发动机一边播, 旧时的"
+                                   "离线预取还在同一根网络管子"
+                                   "上抢着整首下载后面的歌, 播放"
+                                   "器要的零碎片段抢不过整首大文"
+                                   "件, 攒的那点缓冲播完就哑 (且"
+                                   "哑掉后系统还会催预取再抢一波,"
+                                   "救护机制又整整一单歌单全程失"
+                                   "明, 无人施救) —— 新发动机播放"
+                                   "期间预取彻底歇手, 带宽全留给"
+                                   "播放; 救护也换队列专用仪表, "
+                                   "哑 30 秒自动重挂"),
+]),
     ChangelogVersion(version="1.9.7", date="2026-12-28", items=[
     ChangelogItem(kind="修复", text="修了「昨天那版修复压根没生效, "
                                    "同一首歌还在同一个位置停」: 修"

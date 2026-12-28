@@ -4,6 +4,7 @@
 "use strict";
 /* global prefetched, trackLocalCached, audioElement, createPlayQueue,
           currentTrack: writable, directStreamURL, discardPrefetch, hlsBegin,
+          hlsDeactivate,
           heroSnapHold,
           loadLyrics, lyricsActiveIndex: writable, lyricsCache, lyricsViewOpen,
           logPlayback, noteAudioSourceChanged, pauseAudio, playQueue: writable,
@@ -123,6 +124,7 @@ async function loadTrack(track, autoplay, startTime = 0) {
     for (const listener of trackChangeListeners) listener(track);
     return;
   }
+  hlsDeactivate();   // 1.9.8 队列没落成走老路: 收旗 (预取闸门/饿死分支回老路)
   audio.loop = true;  // 1.8.172 永不自然结束 (ended 关会话, 后台拒重开
   //  = error 4 的 WebKit 官方解释; loop 只跳回不结束, 会话永不关)
   renderPlayerChrome();

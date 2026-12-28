@@ -85,7 +85,11 @@ function healStarvedPlayback() {
     30 秒没推进就出手。 */
 function checkStarvedPlayback(audio) {
   if (audio.paused || !currentTrack) return;
-  if (audio.currentTime > playbackDuration() - 2) return;   // 贴尾不算
+  // 1.9.8: HLS 的 currentTime 是队列时间轴 (整单几百秒), 拿单曲时长比恒
+  // "贴尾" = 看门狗整个队列期失明 (真机: 段缓冲耗尽哑掉 4 分钟无人救,
+  // 用户手点下一首才动) —— 曲内口径对照
+  const pos = hlsQueueActive() ? playbackOffset() : audio.currentTime;
+  if (pos > playbackDuration() - 2) return;   // 贴尾不算
   if (Date.now() - lastAdvanceAt < (window.__MUSIC_STARVE_MS || 30000)) return;
   healStarvedPlayback();
 }
