@@ -25,16 +25,24 @@ def cache_dir(base: Path, track_id: int) -> Path:
     return base / "hls-cache" / str(track_id)
 
 
-def segment_count(db_duration: float) -> int:
-    """m3u8 与切片器共用的段数口径 (段数必须两头一致, 否则列表尾 404)。"""
-    return max(1, math.ceil(max(db_duration, 1.0) / SEG_SEC))
+def frames_per_segment(rate: int) -> int:
+    """切片器一段装多少帧 (≥6s 的最少帧数 — 44100Hz 是 65 帧=6.037s)。"""
+    return max(1, math.ceil(rate * SEG_SEC / 4096))
+
+
+def segment_count(db_duration: float, rate: int = 44100) -> int:
+    """m3u8 与切片器共用的段数口径 (段数必须两头一致, 否则列表尾 404 —
+    真机实锤: VIVA 库长 331.4s, 估 56 段切出 55 段, 播放器撞 404 全停)。
+    用和切片器同一套帧数学 (库长×采样率→帧数→每段帧数), 别拿秒除 6。"""
+    frames = max(1, round(max(db_duration, 1.0) * rate / 4096))
+    return max(1, math.ceil(frames / frames_per_segment(rate)))
 
 
 def durations_for(base: Path, track_id: int, mtime: float,
-                  db_duration: float) -> list[float]:
+                  db_duration: float, rate: int = 44100) -> list[float]:
     """m3u8 的段时长表: 已切片的用真值 (meta.json, 一次 stat 的事),
-    没切的按库时长均分估计 —— 列表秒回 (1.9.5 懒生成: 冷歌单不再在
-    请求里同步切 10~25 秒, 播放器取哪段才切哪首)。"""
+    没切的按帧数学估 (与切片器同口径) —— 列表秒回 (1.9.5 懒生成: 冷
+    歌单不再同步切 10~25 秒; 1.9.5b 段数承诺精确到帧)。"""
     try:
         meta = json.loads((cache_dir(base, track_id) / "meta.json")
                           .read_text(encoding="utf-8"))
@@ -42,13 +50,17 @@ def durations_for(base: Path, track_id: int, mtime: float,
             return [float(x) for x in meta["durations"]]
     except (OSError, ValueError, KeyError):
         pass
-    count = segment_count(db_duration)
-    each = max(db_duration, 1.0) / count
-    return [each] * count
+    # 估段与切片器同一套帧数学 (段长=真实帧段长, 尾段吃余数) — 段数
+    # 承诺必须逐段对上, 撞 404 会全停 (真机 VIVA 56 vs 55 实锤)
+    count = segment_count(db_duration, rate)
+    each = frames_per_segment(rate) * 4096 / rate
+    tail = max(db_duration, 1.0) - each * (count - 1)
+    return [each] * (count - 1) + [max(tail, 0.1)]
 
 
 def ensure_segments(base: Path, track_id: int, src: Path,
-                    mtime: float, db_duration: float = 0.0) -> list[float]:
+                    mtime: float, db_duration: float = 0.0,
+                    rate: int = 44100) -> list[float]:
     """该曲的段时长表 (秒); 缓存新鲜直接回, 过期/没有就现生成落盘。
     失败抛异常 (调用方跳过这首, 不炸整条队列)。"""
     cdir = cache_dir(base, track_id)
@@ -63,7 +75,7 @@ def ensure_segments(base: Path, track_id: int, src: Path,
     if info.rate <= 0:
         raise ValueError(f"#{track_id}: bad rate")
     cdir.mkdir(parents=True, exist_ok=True)
-    want = segment_count(db_duration) if db_duration > 0 else None
+    want = segment_count(db_duration, rate) if db_duration > 0 else None
     durations, seg_idx = _write_segments(cdir, info, data, frames, want)
     _atomic_write(cdir / "init.mp4", build_init(info))
     meta_path.write_text(

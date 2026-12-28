@@ -1,6 +1,7 @@
 """My Music 的 HLS 队列路由: 队列拼 m3u8 交给 iOS 原生管线连播 (切歌
 不依赖页面 JS, 绕过页面挂起病)。/media/hls/{id}/{init,sN}.mp4 切片按需
 生成落盘缓存 (?m= mtime 不可变)。非 FLAC 跳过; loop=3 自环 VOD。"""
+import json
 import re
 import threading
 from pathlib import Path
@@ -92,7 +93,8 @@ def _queue_entries(ordered: list[Track],
         # 1.9.5 懒生成: m3u8 零 IO (估段/已切真值查表), 段文件等播放器
         # 来取才现切 —— 冷歌单点播秒回 (不再同步切 10~25 秒卡死按钮)
         durations = durations_for(_HLS_DIR, row.id, row.file_mtime,
-                                  row.duration_seconds)
+                                  row.duration_seconds,
+                                  row.sample_rate or 44100)
         start_seg = (snap_segment(durations, start_at)
                      if row.id == start_track else 0)
         entries.append(QueueEntry(row.id, row.file_mtime, durations,
@@ -120,7 +122,8 @@ def _kick_slice(entries: list[QueueEntry], ordered: list[Track],
                 hls_segments.ensure_segments(_HLS_DIR, entry.tid,
                                              base / row.file_path,
                                              row.file_mtime,
-                                             row.duration_seconds)
+                                             row.duration_seconds,
+                                             row.sample_rate or 44100)
             except (OSError, ValueError):
                 return
 
@@ -148,10 +151,25 @@ def hls_media(track_id: int, name: str,
             hls_segments.ensure_segments(_HLS_DIR, track_id,
                                          base / row.file_path,
                                          row.file_mtime,
-                                         row.duration_seconds)
+                                         row.duration_seconds,
+                                         row.sample_rate or 44100)
         except (OSError, ValueError):
             return Response("slice failed", status_code=404)
         if not path.is_file():
+            # 404 兜底: 库时长与帧数的残余 ±1 (估段在段边界) — 回最后
+            # 一段 (播一小截尾巴然后前进), 不让 AVPlayer 撞 404 全停
+            try:
+                meta = json.loads((path.parent / "meta.json")
+                                  .read_text(encoding="utf-8"))
+                last_idx = len(meta["durations"]) - 1
+                last = path.parent / f"s{last_idx}.mp4"
+                if last.is_file():
+                    return FileResponse(last, media_type="audio/mp4",
+                                        headers={"Cache-Control":
+                                                 "public, max-age=31536000,"
+                                                 " immutable"})
+            except (OSError, ValueError, KeyError):
+                pass
             return Response("missing segment", status_code=404)
     return FileResponse(path, media_type="audio/mp4",
                         headers={"Cache-Control":
