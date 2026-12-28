@@ -103,19 +103,55 @@ def _parse_frame_header(data: bytes, pos: int) -> tuple[int, int] | None:
         return None
 
 
+def _crc16(data: bytes) -> int:
+    """FLAC 帧 CRC-16 (poly 0x8005, init 0): 帧尾 2 字节就是它。"""
+    crc = 0
+    for byte in data:
+        crc ^= byte << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x8005) & 0xFFFF if crc & 0x8000 \
+                else (crc << 1) & 0xFFFF
+    return crc
+
+
 def scan_frames(data: bytes) -> list[tuple[int, int]]:
-    """全部帧起点 [(字节偏移, 帧内采样数)] (帧尾 = 下一帧头)。"""
-    frames: list[tuple[int, int]] = []
+    """全部帧起点 [(字节偏移, 帧内采样数)]。
+
+    帧尾 = 下一帧头。两道校验: 帧头 CRC8 (假同步粗筛) + **整帧 CRC16**
+    (帧尾 2 字节自带 — 1.9.5c 真凶: 只靠 CRC8 时音频数据里的天然同步
+    字样有 1/256 撞过率, ~100MB 的歌单劈出 13 处假帧, 坏字节进切片 =
+    AVPlayer 撞上就地趴窝 (真机两连卡死 + ffmpeg 裁判实锤)。候选边界
+    逐对验 CRC16: 不过 = 假同步, 跳过; 过 = 真帧界。文件尾当最后一
+    个候选 (FLAC 文件恰好收在末帧的 CRC16 上)。"""
+    candidates: list[tuple[int, int]] = []
     i = 0
     n = len(data)
     while i < n - 4:
         if data[i] == 0xFF:
             parsed = _parse_frame_header(data, i)
             if parsed:
-                frames.append((i, parsed[1]))
+                candidates.append((i, parsed[1]))
                 i += parsed[0] if parsed[0] > 0 else 1
                 continue
         i += 1
+    if not candidates:
+        return []
+    frames: list[tuple[int, int]] = []
+    by_pos = dict(candidates)
+    last = candidates[0]
+    finished = False
+    for boundary in [c[0] for c in candidates[1:]] + [n]:
+        seg = data[last[0]:boundary]
+        if (len(seg) >= 4
+                and _crc16(seg[:-2]) == int.from_bytes(seg[-2:], "big")):
+            frames.append(last)
+            if boundary < n:
+                last = (boundary, by_pos[boundary])
+            else:
+                finished = True
+        # CRC16 不过 = boundary 是假同步: 跳过 (last 不动, 帧继续延伸)
+    if not finished:
+        frames.append(last)   # 尾帧兜底 (文件尾正常时已在循环里验证)
     return frames
 
 

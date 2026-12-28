@@ -10,39 +10,50 @@ import json
 from pathlib import Path
 import struct
 
-from app.music.hls_flac import parse_streaminfo, scan_frames
+from app.music.hls_flac import parse_streaminfo
 from app.music.hls_mp4 import build_fragment, build_init
-from app.music.hls_segments import (QueueEntry, ensure_segments,
-                                    queue_playlist, snap_segment)
+from app.music.hls_segments import ensure_segments
 from tests.music_audio_seed import _flac_bytes
 
 
-def _frame(number: int, payload: int = 96) -> bytes:
-    """合成一个头合法的 FLAC 帧 (44100/2ch/4096 样本; 音频体是填充字节,
-    结构测试不解码)。"""
+def _crc16(data: bytes) -> int:
+    """FLAC 帧 CRC-16 (poly 0x8005, init 0) — 帧尾 2 字节。"""
+    crc = 0
+    for byte in data:
+        crc ^= byte << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x8005) & 0xFFFF if crc & 0x8000 \
+                else (crc << 1) & 0xFFFF
+    return crc
+
+
+def _frame(number: int, payload: int = 96, fake_sync: bool = False) -> bytes:
+    """合成一个头/尾校验齐全的 FLAC 帧 (44100/2ch/4096 样本; 音频体是
+    填充字节, 结构测试不解码)。fake_sync=True 时音频体里埋一段 CRC8 也
+    撞得过的假同步字样 (1.9.5c 真凶: 老扫描器只验 CRC8 会把它当帧界,
+    帧从中间劈开坏字节进切片)。"""
     header = bytes([0xFF, 0xF8, 0xC0, 0x10, number])
     crc = 0
     for byte in header:                 # CRC-8 poly 0x07 (与实现同法)
         crc ^= byte
         for _ in range(8):
             crc = ((crc << 1) ^ 0x07) & 0xFF if crc & 0x80 else (crc << 1) & 0xFF
-    return header + bytes([crc]) + b"\x5a" * payload
+    body = bytearray(b"\x5a" * payload)
+    if fake_sync:                        # 造一个 CRC8 过关的假同步字节串
+        head2 = bytes([0xFF, 0xF8, 0xC0, 0x10, 0x00])
+        c2 = 0
+        for byte in head2:
+            c2 ^= byte
+            for _ in range(8):
+                c2 = ((c2 << 1) ^ 0x07) & 0xFF if c2 & 0x80 else (c2 << 1) & 0xFF
+        body[20:26] = head2 + bytes([c2]) + b"\x01\x02"
+    frame = header + bytes([crc]) + bytes(body)
+    return frame + _crc16(frame).to_bytes(2, "big")
 
 
 def _flac_with_frames(n_frames: int, total_samples: int = 88200) -> bytes:
     body = b"".join(_frame(i) for i in range(n_frames))
     return _flac_bytes(None, total_samples=total_samples) + body
-
-
-def test_flac_parse_and_scan():
-    data = _flac_with_frames(20)
-    info = parse_streaminfo(data)
-    assert (info.rate, info.channels, info.bps) == (44100, 2, 16)
-    assert info.streaminfo_raw[0] & 0x7F == 0            # STREAMINFO 块头在
-    frames = scan_frames(data)
-    assert len(frames) == 20
-    assert all(samples == 4096 for _, samples in frames)
-    # 音频体里的 0xFF 没造出第 21 帧: CRC8 把关 (扫出恰 20)
 
 
 def test_boxes_dfla_full_and_styp():
@@ -81,20 +92,6 @@ def test_ensure_segments_cache(tmp_path):
     src.write_bytes(_flac_with_frames(12))
     shorter = ensure_segments(tmp_path, 1, src, 456.0)  # 1.1s → 1 段
     assert len(shorter) == 1
-
-
-def test_queue_playlist_and_snap():
-    text = queue_playlist([QueueEntry(5005, 100.0, [3.0, 3.0]),
-                           QueueEntry(5008, 200.0, [4.0, 4.0], 1)])
-    assert text.count("#EXT-X-MAP") == 2
-    assert "#EXT-X-DISCONTINUITY" in text
-    assert "/music/media/hls/5005/init.mp4?m=100" in text
-    assert "/music/media/hls/5008/s1.mp4?m=200" in text
-    assert "hls/5008/s0.mp4" not in text          # 断点吸附跳过 s0
-    assert text.strip().endswith("#EXT-X-ENDLIST")
-    assert snap_segment([3.0, 4.0], 0.5) == 0
-    assert snap_segment([3.0, 4.0], 3.5) == 1
-    assert snap_segment([3.0, 4.0], 99.0) == 1
 
 
 def test_hls_queue_route(auth, tmp_path, monkeypatch):

@@ -16,6 +16,7 @@ from .hls_flac import FlacInfo, read_track
 from .hls_mp4 import build_fragment, build_init
 
 SEG_SEC = 6.0
+_SCANNER_GEN = 2   # 1.9.5c CRC16 扫描换代: 老切片有假帧劈坏的字节, 全部重切
 PLAYLIST_AHEAD = 20          # 队列列表一次拼多少首 (1.9.1: 10→20, 挂起的页面跑完列表就静音)
 TARGET_DURATION = 10
 
@@ -46,7 +47,8 @@ def durations_for(base: Path, track_id: int, mtime: float,
     try:
         meta = json.loads((cache_dir(base, track_id) / "meta.json")
                           .read_text(encoding="utf-8"))
-        if abs(meta.get("mtime", -1) - mtime) < 0.5:
+        if (abs(meta.get("mtime", -1) - mtime) < 0.5
+                and meta.get("gen") == _SCANNER_GEN):
             return [float(x) for x in meta["durations"]]
     except (OSError, ValueError, KeyError):
         pass
@@ -67,7 +69,8 @@ def ensure_segments(base: Path, track_id: int, src: Path,
     meta_path = cdir / "meta.json"
     try:
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        if abs(meta.get("mtime", -1) - mtime) < 0.5:
+        if (abs(meta.get("mtime", -1) - mtime) < 0.5
+                and meta.get("gen") == _SCANNER_GEN):
             return [float(x) for x in meta["durations"]]
     except (OSError, ValueError, KeyError):
         pass
@@ -80,7 +83,7 @@ def ensure_segments(base: Path, track_id: int, src: Path,
     _atomic_write(cdir / "init.mp4", build_init(info))
     meta_path.write_text(
         json.dumps({"mtime": mtime, "durations": durations,
-                    "rate": info.rate}), encoding="utf-8")
+                    "rate": info.rate, "gen": _SCANNER_GEN}), encoding="utf-8")
     # 多余的旧段 (源变短了) 清掉
     for idx in range(seg_idx, seg_idx + 200):
         stale = cdir / f"s{idx}.mp4"
