@@ -6,6 +6,8 @@
 (断点吸附/换曲 mtime 变更)、路由口 (鉴权 + 播列表 + 切片 404 路径)。
 带音频帧的 FLAC 在测试里手拼 (仓里的 seed 只拼元数据块没有帧);
 iOS 27 虚拟机上的实播验证另走 vphone 链 (ios-pwa-audio-survival 记忆)。"""
+import json
+from pathlib import Path
 import struct
 
 from app.music.hls_flac import parse_streaminfo, scan_frames
@@ -139,42 +141,56 @@ def test_hls_queue_route(auth, tmp_path, monkeypatch):
     assert auth.get("/music/media/hls/1/../../etc/passwd").status_code == 404
 
 
-def test_hls_queue_live_grows(auth, tmp_path, monkeypatch):
-    """1.9.2 生长型 (EVENT) 列表: 无 ENDLIST (AVPlayer 播到已列尾部自己
-    回来重取), 重取一次多长几组, 循环队列不断电 —— 取列表的是系统播放
-    器不是页面, 页面被挂起也照跑。"""
+
+def _seed_single_track(root: Path) -> int:
+    """单曲歌单 (6.5s FLAC) → 曲目号。"""
     from app.music.library_database import (Album, Artist, Track,
                                             session_factory)
-    from app.music.webapp import hls_routes
-
-    root = tmp_path / "music-library"
-    root.mkdir()
-    (root / "d").mkdir()
-    for name in ("a.flac", "b.flac", "c.flac"):
-        (root / "d" / name).write_bytes(_flac_with_frames(70))
+    (root / "d").mkdir(parents=True, exist_ok=True)
+    (root / "d" / "a.flac").write_bytes(_flac_with_frames(70))
     with session_factory()() as session:
         artist = Artist(name="x", directory="d")
         session.add(artist)
         session.flush()
         album = Album(title="t", artist_id=artist.id, directory="d",
-                      track_count=3, duration_seconds=18.0, added_at=1.0)
+                      track_count=1, duration_seconds=6.5, added_at=1.0)
         session.add(album)
         session.flush()
-        session.add_all([
-            Track(album_id=album.id, title=n, file_path=f"d/{n}",
-                  file_mtime=111.0, file_format="flac", duration_seconds=6.5)
-            for n in ("a.flac", "b.flac", "c.flac")])
+        session.add(Track(album_id=album.id, title="A", file_path="d/a.flac",
+                          file_mtime=111.0, file_format="flac",
+                          duration_seconds=6.5))
         session.commit()
-        ids = [row.id for row in session.query(Track).order_by(Track.id)]
+        seeded = session.query(Track).first()
+        assert seeded is not None
+        return seeded.id
+
+
+def test_hls_lazy_generation(auth, tmp_path, monkeypatch):
+    """1.9.5 懒生成: m3u8 零 IO 秒回 (估段, 不碰音频文件 —— 冷歌单点播
+    不再同步切 10~25 秒 = 「点播放没反应」), 段文件来取才现切; 段数与
+    m3u8 的 segment_count 钉死一致 (对不上 = 列表尾 404 卡住)。"""
+    from app.music.webapp import hls_routes
+
+    tid = _seed_single_track(tmp_path / "music-library")
     monkeypatch.setattr(hls_routes, "_HLS_DIR", tmp_path)
-    monkeypatch.setattr(hls_routes, "_LIVE_STATE", {})
-    url = f"/music/api/hls-queue?tracks={','.join(map(str, ids))}&live=1"
-    first = auth.get(url).text
-    assert "#EXT-X-PLAYLIST-TYPE:EVENT" in first
-    assert "#EXT-X-ENDLIST" not in first          # 活的: 不收口
-    maps1 = first.count("#EXT-X-MAP")
-    assert maps1 >= 3                              # 首次就够开播 (3 组)
-    second = auth.get(url).text                    # AVPlayer 回来重取 → 更长
-    assert second.count("#EXT-X-MAP") > maps1
-    assert second.startswith("#EXTM3U")
-    assert second.startswith(first)           # EVENT 语义: 只增不改 (前缀稳定)
+    # m3u8 秒回 (生成全在后台/段请求时 — 请求本身零等待)
+    import time as _time
+    t0 = _time.perf_counter()
+    playlist = auth.get(f"/music/api/hls-queue?tracks={tid}&loop=3").text
+    assert _time.perf_counter() - t0 < 0.5
+    assert f"/music/media/hls/{tid}/init.mp4?m=111" in playlist
+    # 估段口径: 6.5s → 2 段/圈; 单曲歌单 ×3 圈 → 3 组
+    assert playlist.count("#EXT-X-MAP") == 3
+    assert "s0.mp4" in playlist and "s1.mp4" in playlist
+    assert "s2.mp4" not in playlist
+    # 段请求 → 现切 → 200 (缓存被清也照切), 且段数与 m3u8 一致
+    import shutil as _shutil
+    _shutil.rmtree(tmp_path / "hls-cache", ignore_errors=True)
+    seg = auth.get(f"/music/media/hls/{tid}/s1.mp4?m=111")
+    assert seg.status_code == 200 and seg.content[4:8] == b"styp"
+    meta = json.loads((tmp_path / "hls-cache" / str(tid) / "meta.json")
+                      .read_text(encoding="utf-8"))
+    assert len(meta["durations"]) == 2      # 与 m3u8 的估段数一致
+    # 切完之后: m3u8 用真值 (meta), 不再是均分估计
+    playlist2 = auth.get(f"/music/api/hls-queue?tracks={tid}&loop=3").text
+    assert "s1.mp4" in playlist2

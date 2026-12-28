@@ -9,6 +9,14 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_8: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.9.5", date="2026-12-28", items=[
+    ChangelogItem(kind="修复", text="修了「第一次点开一个歌单, 点播放没"
+                                   "反应」: 新发动机第一次遇到没播过的歌"
+                                   "单, 要在现场把整单切好片才开跑, 十几"
+                                   "二十秒里按钮像死的 —— 现在点开的瞬间"
+                                   "就开跑 (列表秒出, 边播边把后面的歌切"
+                                   "好), 冷热歌单手感一致"),
+]),
     ChangelogVersion(version="1.9.4", date="2026-12-27", items=[
     ChangelogItem(kind="修复", text="修了「更新又没装上」: 应用自检版本"
                                    "时只看一个零件的编号, 昨天两版恰好这"
