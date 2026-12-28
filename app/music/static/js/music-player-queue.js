@@ -15,7 +15,7 @@
           queueShuffleAll, queueViewOpen, renderPlayerChrome, renderQueueView,
           savePlayerState, startAudio, syncLyricsButton, toast,
           trackChangeListeners, trackLocalCached, updateMediaSession */
-/* exported loadTrack, lyricsActiveIndex, onTrackChange,
+/* exported loadTrack, lyricsActiveIndex, noteRepeatLoop, onTrackChange,
             playRecorded, playerCurrentTrack, playerCurrentTrackId,
             playerIsPlaying, playerNext, playerPrevious, playerStart,
             playerToggle */
@@ -161,6 +161,11 @@ async function loadTrack(track, autoplay, startTime = 0) {
   savePlayerState();
   prefetchNextTrack();
   if (autoplay) startAudio().catch(() => { /* iOS 偶发拒绝: 保持暂停态 */ });
+}
+
+/** 单曲循环每圈都算一遍: ended 机器清「听过」旗 (跨文件只写 writable 咬)。 */
+function noteRepeatLoop() {
+  playRecorded = false;
 }
 
 function playerCurrentTrackId() {

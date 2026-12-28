@@ -6,6 +6,19 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_9: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.9.9", date="2026-12-28", items=[
+    ChangelogItem(kind="修复", text="修了「整单播完没有从头来, "
+                                   "反而最后一首单曲打转」: 播完"
+                                   "的汇报偶尔提前几秒到 (系统报"
+                                   "完的时候队列其实还剩一大截), "
+                                   "旧逻辑一刀信了它就误切下一"
+                                   "首, 最后两首被吞、队尾的歌自"
+                                   "己打转; 现在先对照队列还剩多"
+                                   "少, 剩得多就当没听见原地续播"
+                                   "(最多重试两回), 真到尾才接循"
+                                   "环; 重建播放列表也改用每次都"
+                                   "全新的地址, 反复重建不再哑弹"),
+]),
     ChangelogVersion(version="1.9.8", date="2026-12-28", items=[
     ChangelogItem(kind="修复", text="修了「放到第三、四首歌就没"
                                    "声」: 新发动机一边播, 旧时的"

@@ -77,7 +77,7 @@ def test_music_downloads_wiring():
     # 1.8.100 +handoff; 1.8.105 +pip; 1.8.103 +dock-volume; 1.8.124
     # +play-outbox +play-outbox-integration; 1.8.129 +player-quality; 1.8.140
     # +hero-snap 补程拆分); 引用一律带版本参数 (改哪个 bump 哪个)
-    assert len(scripts) == 77 and all("?v=" in src for src in scripts) \
+    assert len(scripts) == 78 and all("?v=" in src for src in scripts) \
         and "js/play-outbox.js?v=" in html \
         and "js/music-play-outbox-integration.js?v=" in html  # 1.8.124 补报
     assert "js/music-hero-snap.js?v=1" in html               # 1.8.140 补程拆分
@@ -104,7 +104,7 @@ def test_music_downloads_wiring():
     sw = (MUSIC_STATIC / "sw.js").read_text(encoding="utf-8")
     assert "TRACK_URL_PATTERN" in sw               # 曲目流: 缓存回源 + Range 切片
     assert "caches.open" in sw and "206" in sw
-    assert "music-shell-v148" in sw                  # 应用壳也进缓存 (断网打得开)
+    assert "music-shell-v149" in sw                  # 应用壳也进缓存 (断网打得开)
     assert 'url.searchParams.has("direct")' in sw   # 1.8.59 流媒体直连放行
     assert "clients.claim" in sw                   # 装完立刻接管已开的页面
 

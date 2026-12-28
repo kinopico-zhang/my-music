@@ -8,15 +8,22 @@
           noteAudioSourceChanged, playQueue: writable, prefetchLyrics,
           renderPlayerChrome, reportPlay, startAudio, trackChangeListeners,
           updateMediaSession, updatePlayButtons */
-/* exported hlsBegin, hlsDeactivate, hlsQueueActive, hlsRebuildNext,
-            hlsTimeTick, hlsTimelineIndexAt, playbackOffset,
+/* exported hlsBegin, hlsDeactivate, hlsQueueActive, hlsQueueTotal,
+            hlsRebuildNext, hlsTimeTick, hlsTimelineIndexAt, playbackOffset,
             seekPlaybackOffset */
 
 let hlsTimeline = null;   // [{tid, start, base, end}] 队列时间轴 (m3u8 解析)
 let hlsOn = false;        // 当前源是否为 HLS 队列
+let hlsURLSeq = 0;        // 重建 URL 序号 (防同参 URL 重放不出声)
 
 function hlsQueueActive() {
   return hlsOn;
+}
+
+/** 队列总时长 (ended 假完防御用): 还剩大把内容却报完 = 假完。 */
+function hlsQueueTotal() {
+  return hlsTimeline && hlsTimeline.length
+    ? hlsTimeline[hlsTimeline.length - 1].end : 0;
 }
 
 /** 老路接管 (loadTrack 的 hlsBegin 兜底分支): 收 HLS 旗 —— 时间轴映射/
@@ -78,6 +85,7 @@ function hlsParse(text) {
   for (let i = 0; i + 1 < entries.length; i += 1) {
     entries[i].end = entries[i + 1].start;
   }
+  if (entries.length) entries[entries.length - 1].end = acc;   // 尾组真终点
   return entries;
 }
 
@@ -88,7 +96,8 @@ async function hlsBegin(track, autoplay, startTime) {
   const ids = playQueue.tracks.map((t) => t.track_id).join(",");
   const looping = playQueue.repeat !== "one";   // 1.9.3 VOD 自环 3 圈 (生长型实验回滚)
   const url = `/music/api/hls-queue?tracks=${ids}&startTrack=${track.track_id}`
-    + `&startAt=${Math.max(0, startTime || 0)}${looping ? "&loop=3" : ""}`;
+    + `&startAt=${Math.max(0, startTime || 0)}${looping ? "&loop=3" : ""}`
+    + `&_r=${++hlsURLSeq}`;   // 1.9.9 防重: 同参重建也必是真新 URL (src 同串不重载, 重建全成哑弹)
   let text;
   try {
     text = await (await fetch(url)).text();

@@ -17,6 +17,8 @@ def test_music_scrub_display_uses_library_duration():
         encoding="utf-8")
     audio_js = (MUSIC_STATIC / "js" / "music-player-audio-events.js").read_text(
         encoding="utf-8")
+    ended_js = (MUSIC_STATIC / "js" / "music-player-ended.js").read_text(
+        encoding="utf-8")   # 1.9.9 ended 机器分家
     session_js = (MUSIC_STATIC / "js" / "music-player-media-session.js"
                   ).read_text(encoding="utf-8")
     # 基准本体: 库时长优先, 元素时长兜底 (NaN/非正数不算数)
@@ -24,7 +26,8 @@ def test_music_scrub_display_uses_library_duration():
     assert "currentTrack.duration_seconds" in state_js
     slider_js = (MUSIC_STATIC / "js" / "music-player-slider.js"
                  ).read_text(encoding="utf-8")
-    assert (audio_js.count("const total = playbackDuration();") == 2  # 170 假完闸 (171 提前切退役)
+    assert (audio_js.count("const total = playbackDuration();") == 1  # 170 假完闸 (171 提前切退役)
+            and ended_js.count("const total = playbackDuration();") == 1  # 1.9.9 分家
             and slider_js.count("const total = playbackDuration();") == 2)
     assert "function renderTimes(" in slider_js   # 单一来源, slider 导出
     assert "renderTimes(audio.currentTime, playbackDuration());" in audio_js

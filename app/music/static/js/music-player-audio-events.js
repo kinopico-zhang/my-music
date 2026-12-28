@@ -1,31 +1,27 @@
 // music-player-audio-events — audio 元素事件 (1.8.166 极简重写):
 // 本体在 music-player-core, 这里只绑事件 + 渲染进度 (149~165 全退役)。
 "use strict";
-/* global $, audioElement, autoCache, bindScrubber, checkStarvedPlayback,
-          directStreamURL, downloads, enhanceSliderTouch, currentTrack,
+/* global $, audioElement, bindPlayerEnded, bindScrubber, checkStarvedPlayback,
+          enhanceSliderTouch, noteEndedSourceChanged, resetEndedGuards,
+          currentTrack,
           healStarvedPlayback, hlsQueueActive, hlsRebuildNext, hlsTimeTick,
           logPlayback, notePlaybackFailed, notePlaybackSucceeded,
           pauseByApp: writable, playInterrupted: writable, playbackDuration,
           playbackOffset, playQueue, playRecorded: writable, playerNext,
           prefetchNextTrack, rearmMediaSession, renderTimes, reportPlay,
-          resetHealState, savePlayerState, savePlayerStateThrottled,
-          scrubbing: writable, startAudio, syncPositionState,
-          updateMediaSession, updatePlayButtons, highlightActiveLyric */
+          savePlayerState, savePlayerStateThrottled, scrubbing: writable,
+          startAudio, syncPositionState, updateMediaSession,
+          updatePlayButtons, highlightActiveLyric */
 /* exported bindPlayerAudioEvents, noteAudioSourceChanged, noteManualSeek, lastKnownTime */
 
 let lastKnownTime = 0;          // 最后推进位置 (死亡报告观测用)
-let endedRetries = 0;          // 提前 ended 的重挂次数 (2 次后放行)
-let truncatedRefetched = false;   // 本曲已截断换血一次 (防死循环)
-let srcChangedAt = 0;          // 换源时刻 (陈货 ended 判废)
 let lastTick = 0;       // 上拍位置 (wrap: 高位跳回 = 播完一圈)
 let manualSeekAt = 0;   // 人为 seek 时刻 (wrap 3 秒豁免)
 let lastAdvanceAt = 0;  // 位置最近一次真推进 (饿死判定)
 
 /** 换源了 (换曲/缓存升级): 状态旗复位。 */
 function noteAudioSourceChanged() {
-  resetHealState();
-  truncatedRefetched = false;
-  srcChangedAt = Date.now();
+  noteEndedSourceChanged();   // ended 机器那半 (music-player-ended.js)
   lastTick = 0;   // 1.8.181 新源上拍清零: 旧源的高位不得再当 wrap 判据
   lastAdvanceAt = Date.now();   // 1.8.183 饿死窗口也从新源起算 (0 会立刻误判)
 }
@@ -36,7 +32,7 @@ function noteManualSeek() {   // 1.8.181 人为 seek 记号: 拖条/锁屏落点
 
 function bindPlayerAudioEvents(audio) {
   audio.addEventListener("playing", () => {
-    endedRetries = 0;                // 真出声了: 提前 ended 重挂复位
+    resetEndedGuards();              // 真出声了: 假完护栏复位 (ended 机器)
     updatePlayButtons();
     rearmMediaSession();               // iOS 认出声那刻的键位, 重挂 (幂等)
     notePlaybackSucceeded();           // 出声: 重试资格复位 (core)
@@ -114,53 +110,7 @@ function bindPlayerAudioEvents(audio) {
     syncPositionState();
     highlightActiveLyric();
   });
-  audio.addEventListener("ended", () => {
-    // 陈货 ended 判废: 换源 1.5s 内 = 残事件, 丢弃
-    if (Date.now() - srcChangedAt < 1500) {
-      logPlayback("stale-ended-drop", "换源残事件");
-      return;
-    }
-    if (hlsQueueActive()) {   // 播列表到尾: 重建下一条 (或停)
-      hlsRebuildNext(true);
-      return;
-    }
-    // 偶发提前 ended: 没到库长 = 假完, 重挂续播 (≤2 次)
-    const total = playbackDuration();
-    const early = total > 30 && audio.currentTime < total - 5 && currentTrack;
-    if (early && endedRetries < 2) {
-      endedRetries += 1;
-      logPlayback("early-ended",
-                  `@${Math.round(audio.currentTime)}/${Math.round(total)} 重挂`);
-      startAudio().catch(() => updatePlayButtons());
-      return;
-    }
-    // 截断换血: 两回假完 = 字节截断 — 逐出换网络源断点续
-    if (early && !truncatedRefetched) {
-      truncatedRefetched = true;
-      logPlayback("truncated-refetch",
-                  `#${currentTrack.track_id} @${Math.round(audio.currentTime)}s`
-                  + " 本地字节截断, 逐出换网络源");
-      try { downloads.removeDownload(currentTrack.track_id).catch(() => {}); }
-      catch (_e) { /* 仓不可用就算了, 换源才是主刀 */ }
-      try { if (autoCache) autoCache.remove(currentTrack.track_id).catch(() => {}); }
-      catch (_e) { /* 同上 */ }
-      const at = audio.currentTime;
-      audio.src = directStreamURL(currentTrack.track_id);
-      audio.currentTime = at;    // 断点续 (HAVE_NOTHING 时是待生效进度)
-      startAudio().catch(() => updatePlayButtons());
-      return;
-    }
-    endedRetries = 0;
-    truncatedRefetched = false;
-    logPlayback("ended", currentTrack ? `#${currentTrack.track_id} 完` : "完");
-    if (playQueue && playQueue.repeat === "one") {
-      audio.currentTime = 0;
-      playRecorded = false;            // 单曲循环每圈都算一遍
-      startAudio().catch(() => {});
-      return;
-    }
-    playerNext(true);
-  });
+  bindPlayerEnded(audio);   // 1.9.9 ended 机器分家 (music-player-ended.js)
   audio.addEventListener("error", () => {
     if (currentTrack) notePlaybackFailed();   // core: 3 秒重试一次
   });
