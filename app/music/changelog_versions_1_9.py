@@ -6,6 +6,14 @@ from typing import Final
 from ..schemas import ChangelogItem, ChangelogVersion
 
 VERSIONS_1_9: Final[list[ChangelogVersion]] = [
+    ChangelogVersion(version="1.9.12", date="2026-12-29", items=[
+    ChangelogItem(kind="改进", text="整单播完接下一轮几乎无缝了: "
+                                   "以前最后一首放完到重新开头之间"
+                                   "有一段十几秒的安静 (手机息屏时系"
+                                   "统从零慢起) — 现在放到最后一首"
+                                   "时就把下一轮的开头提前备好, 切"
+                                   "换那下全是现成字节, 秒起。"),
+]),
     ChangelogVersion(version="1.9.11", date="2026-12-28", items=[
     ChangelogItem(kind="修复", text="修了拖进度条老是弹回中间"
                                    "一个位置、歌单最后几首像单曲"

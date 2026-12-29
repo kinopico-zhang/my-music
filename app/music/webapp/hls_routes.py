@@ -59,8 +59,10 @@ def hls_queue(tracks: str, startTrack: int = 0, startAt: float = 0.0,  # pylint:
     _kick_slice(entries[:PLAYLIST_AHEAD], ordered, base)   # 1.9.7 全队列预热
     body = queue_playlist(entries, render=_r) if entries \
         else _EMPTY_TEXT   # _r 回声: 客户端每次重建必新 URL
+    # 1.9.12 可缓存: URL 带 _r 每次全新, 同 URL 内容确定 — 30s 窗口内
+    # AVPlayer 的二次取列表 (以及末曲预热的复用) 走缓存, 息屏冷启动少拉一程
     return Response(body, media_type="application/vnd.apple.mpegurl",
-                    headers={"Cache-Control": "no-cache"})
+                    headers={"Cache-Control": "max-age=30"})
 
 
 def _empty_playlist() -> Response:

@@ -15,6 +15,7 @@
 let hlsTimeline = null;   // [{tid, start, base, end}] 队列时间轴 (m3u8 解析)
 let hlsOn = false;        // 当前源是否为 HLS 队列
 let hlsURLSeq = 0;        // 重建 URL 序号 (防同参 URL 重放不出声)
+let hlsWarm = null;       // 1.9.12 末曲预热的下一条队列 {trackId, url, text}
 
 function hlsQueueActive() {
   return hlsOn;
@@ -97,19 +98,25 @@ function hlsParse(text) {
 async function hlsBegin(track, autoplay, startTime) {
   if (!playQueue || !track || !hlsSupported()) return false;
   // 1.9.11: 单曲循环只装当前曲 (m3u8 一遍, ended→重开); 列表装整窗
+  // 1.9.12 末曲预热命中: 复用预热的 URL+清单 (字节已进缓存, 息屏冷启动
+  // 从 ~16s 塌成秒起 — URL 必须一字不差, 段的 nonce 才对得上)
+  const warm = hlsWarm && hlsWarm.trackId === track.track_id
+    && !Math.max(0, startTime || 0) ? hlsWarm : null;
   const ids = playQueue.repeat === "one" ? String(track.track_id)
     : playQueue.tracks.map((t) => t.track_id).join(",");
-  const url = `/music/api/hls-queue?tracks=${ids}&startTrack=${track.track_id}`
-    + `&startAt=${Math.max(0, startTime || 0)}`
-    + `&_r=${++hlsURLSeq}`;   // 1.9.9 防重: 同参重建也必是真新 URL
+  const url = warm ? warm.url
+    : `/music/api/hls-queue?tracks=${ids}&startTrack=${track.track_id}`
+      + `&startAt=${Math.max(0, startTime || 0)}`
+      + `&_r=${++hlsURLSeq}`;   // 1.9.9 防重: 同参重建也必是真新 URL
   let text;
   try {
-    text = await (await fetch(url)).text();
+    text = warm ? warm.text : await (await fetch(url)).text();
   } catch (_error) {
     return false;
   }
   const entries = hlsParse(text);
   if (!entries.length || entries[0].tid !== track.track_id) return false;
+  hlsWarm = null;   // 消费掉 (或换目标作废)
   // 首曲 base: 曲长 − 组时长 (断点吸附掉的头部; 曲目时长元数据略有出入
   // 只影响显示/存档的秒级精度, 不影响播放)
   const firstSpan = entries[0].end - entries[0].start;
@@ -142,6 +149,35 @@ function hlsTimeTick() {
   updateMediaSession();
   for (const listener of trackChangeListeners) listener(currentTrack);
   logPlayback("wrap", `#${currentTrack.track_id} hls 原生切歌`);
+  if (idx === hlsTimeline.length - 1) hlsWarmNextQueue();   // 1.9.12 末曲预热
+}
+
+/** 1.9.12 末曲预热: 播到队列最后一组, 提前把下一条队列 (回绕/下一窗)
+    的清单和 init+头几段拉进 HTTP 缓存 — ended→重建的字节全命中, 息屏
+    冷启动不再有十几秒死寂空窗 (真机 16s vs 亮屏 0.4s 实锤)。URL 由
+    这里分配, hlsBegin 命中时原样复用 (段的 nonce 才对得上)。 */
+function hlsWarmNextQueue() {
+  if (!hlsOn || !playQueue || !currentTrack || hlsWarm) return;
+  const next = playQueue.position + 1;
+  const tail = next >= playQueue.tracks.length;
+  if (tail && playQueue.repeat !== "all") return;   // 队尾不循环: 没有下一条
+  const track = playQueue.repeat === "one" ? currentTrack
+    : playQueue.tracks[tail ? 0 : next];
+  const ids = playQueue.repeat === "one" ? String(track.track_id)
+    : playQueue.tracks.map((t) => t.track_id).join(",");
+  const url = `/music/api/hls-queue?tracks=${ids}&startTrack=${track.track_id}`
+    + `&startAt=0&_r=${++hlsURLSeq}`;
+  fetch(url).then((response) => response.text()).then((text) => {
+    hlsWarm = { trackId: track.track_id, url, text };
+    const wanted = [];
+    for (const line of text.split("\n")) {
+      const map = /URI="([^"]+)"/.exec(line);
+      if (map) wanted.push(map[1]);
+      else if (/^\/music\/media\/hls\/\S+\.mp4$/.test(line)) wanted.push(line);
+      if (wanted.length >= 7) break;    // init + 头 6 段
+    }
+    for (const seg of wanted) fetch(seg).catch(() => {});
+  }).catch(() => { hlsWarm = null; });
 }
 
 /** 播列表到尾 (ended) 或冻死重建: 从队列下一首 (或本曲断点) 重开一条。 */
