@@ -38,7 +38,10 @@ jobs:
       - run: pip install -r requirements.txt -r requirements-dev.txt
       # tests 含 e2e 冒烟 (test_e2e.py): 起真 uvicorn 子进程打真 HTTP,
       # 数据全落临时目录 —— 本矩阵即三大 OS 的 e2e
-      - run: python -m pytest tests -q
+      # e2e 是真机节奏套件 (playwright 住 /tmp/pvenv + 真时长窗口),
+      # 2 核 runner 上时序抖 (12-31 两轮一绿一红实锤); 标记分流,
+      # CI 只跑非 e2e —— 本地 run_tests.sh 照旧全跑 (与它同步注释)
+      - run: python -m pytest tests -q -m "not e2e"
 
   # 后端静态检查: pylint (app 严检 / tests 放宽仪式告警) + mypy 严格
   python-lint:

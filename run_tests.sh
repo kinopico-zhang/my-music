@@ -29,6 +29,8 @@ fi
 .venv/bin/python -m pylint tests --disable=W0613,W0212,R0801,C0415 || rc=1
 .venv/bin/python -m mypy || rc=1
 
+# e2e 标记分流: CI 只跑非 e2e (真机节奏套件在 2 核 runner 上时序抖);
+# 本地照旧全跑 —— e2e 夹具自带 uvicorn/pvenv 缺件跳过闸
 .venv/bin/python -m pytest tests -q || rc=1
 
 # 前端工具链: 组合仓内跑 (apps/<name> 下) 时软链组合仓根的 node_modules,
