@@ -46,7 +46,13 @@ def _write_wav(path: Path, seconds: float = 6.0) -> None:
 @pytest.fixture(scope="module")
 def e2e_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, str]]:
     """uvicorn 测试实例: 隔离库 + 一张真 wav 专辑, 登录后 yield 基址。"""
-    if shutil.which("uvicorn") is None and not Path(".venv/bin/uvicorn").is_file():
+    # uvicorn 解析: PATH 优先 (CI 的 venv 脚本在 PATH), 否则仓内 .venv
+    # 绝对路径 —— 起服务必须用解析出的那个 (旧守卫查了 which 却仍起相对
+    # 路径, CI 上 FileNotFoundError ×9, 2026-12-31 CI 红实锤)
+    uvicorn_bin = (shutil.which("uvicorn")
+                   or str(Path(__file__).resolve().parent.parent.parent
+                          / ".venv" / "bin" / "uvicorn"))
+    if not Path(uvicorn_bin).is_file():
         pytest.skip("无 uvicorn, 跳过 E2E")
     root = tmp_path_factory.mktemp("e2e-music")
     music_dir = root / "music"
@@ -64,7 +70,7 @@ def e2e_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, s
         "AUTH_PASS": "e2e-pass-123",
     }
     proc = subprocess.Popen(
-        [".venv/bin/uvicorn", "app.main:app", "--host", "127.0.0.1",
+        [uvicorn_bin, "app.main:app", "--host", "127.0.0.1",
          "--port", str(port), "--log-level", "warning"],
         cwd=Path(__file__).parent.parent.parent, env=env,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
