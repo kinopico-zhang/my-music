@@ -138,6 +138,51 @@ def test_hls_queue_route(auth, tmp_path, monkeypatch):
     assert auth.get("/music/media/hls/1/../../etc/passwd").status_code == 404
 
 
+def test_hls_queue_start_beyond_parse_cap(auth, tmp_path, monkeypatch):
+    """大队列断点修 (2027-01-01): 全库队列 560 首、startTrack 排 64 名外
+    —— 旧 _parse_ids 截 64 把断点截丢, 清单从队首起头 → 客户端硬闸
+    (首曲 ≠ 断点曲) 弃 HLS, ended 重建链全瘫 = 只播一首就停。断点必须
+    在任意位置都解析得到 (m3u8 仍只拼 PLAYLIST_AHEAD 首)。"""
+    from app.music.library_database import (Album, Artist, Track,
+                                            session_factory)
+    from app.music.webapp import hls_routes
+
+    root = tmp_path / "music-library"
+    root.mkdir()
+    (root / "d").mkdir()
+    (root / "d" / "a.flac").write_bytes(_flac_with_frames(70))
+    (root / "d" / "b.flac").write_bytes(_flac_with_frames(12))
+    with session_factory()() as session:
+        artist = Artist(name="x", directory="d")
+        session.add(artist)
+        session.flush()
+        album = Album(title="t", artist_id=artist.id, directory="d",
+                      track_count=2, duration_seconds=6.0, added_at=1.0)
+        session.add(album)
+        session.flush()
+        # 70 首 mp3 先占 id 序 (被 FLAC 过滤, 但占位让真 FLAC 排到 64 名外)
+        for i in range(70):
+            session.add(Track(album_id=album.id, title=f"m{i}",
+                              file_path=f"d/m{i}.mp3", file_mtime=1.0,
+                              file_format="mp3", duration_seconds=9.9))
+        session.flush()
+        session.add_all([
+            Track(album_id=album.id, title="A", file_path="d/a.flac",
+                  file_mtime=111.0, file_format="flac", duration_seconds=6.5),
+            Track(album_id=album.id, title="B", file_path="d/b.flac",
+                  file_mtime=222.0, file_format="flac", duration_seconds=1.1),
+        ])
+        session.commit()
+        ids = [row.id for row in session.query(Track).order_by(Track.id)]
+    monkeypatch.setattr(hls_routes, "_HLS_DIR", tmp_path)
+    far = ids[-1]                                    # 排最末 (72 名, 旧帽外)
+    resp = auth.get(f"/music/api/hls-queue?tracks={','.join(map(str, ids))}"
+                    f"&startTrack={far}&startAt=0")
+    assert resp.status_code == 200
+    assert f"hls/{far}/init.mp4?m=" in resp.text      # 断点曲起头
+    assert f"hls/{ids[0]}/init.mp4" not in resp.text  # 队首不再冒头
+
+
 
 def _seed_single_track(root: Path) -> int:
     """单曲歌单 (6.5s FLAC) → 曲目号。"""

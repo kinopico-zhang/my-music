@@ -70,7 +70,11 @@ def _empty_playlist() -> Response:
 
 
 def _parse_ids(tracks: str) -> list[int]:
-    """逗号串 → 有序去重曲目号 (封顶 64)。"""
+    """逗号串 → 有序去重曲目号。封顶 1000 (2027-01-01 大队列修: 旧 64
+    上限把断点曲截丢 — 客户端全库队列 560 首, startTrack 落在 64 名外,
+    清单从队首起头 ≠ 断点曲 → 客户端弃 HLS 走老路, ended 重建链全瘫 =
+    「只播放一首就停」实锤; 上限只防荒谬 URL, m3u8 本身仍只拼
+    PLAYLIST_AHEAD 首, 放大零代价)。"""
     ids: list[int] = []
     for token in tracks.split(","):
         try:
@@ -79,7 +83,7 @@ def _parse_ids(tracks: str) -> list[int]:
             continue
         if value > 0 and value not in ids:
             ids.append(value)
-    return ids[:64]
+    return ids[:1000]
 
 
 def _queue_entries(ordered: list[Track],
